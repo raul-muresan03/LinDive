@@ -27,9 +27,6 @@ class OpenAICompatibleProvider:
 
     def plan(self, request: PlanRequest) -> PlannedAction:
         """Ask the cloud model for the next action as strict JSON."""
-        if request.audio_b64:
-            raise ValueError("cloud provider does not accept audio; use the local model for voice")
-
         user_text = build_user_prompt(request)
         if request.image_b64:
             content: Any = [

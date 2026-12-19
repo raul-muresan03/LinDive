@@ -25,20 +25,6 @@ def test_ollama_payload_and_parse() -> None:
     assert seen["format"] == "json"
 
 
-def test_ollama_audio_payload() -> None:
-    seen: dict[str, object] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.update(json.loads(request.content.decode("utf-8")))
-        return httpx.Response(200, json={"message": {"content": ACTION_JSON}})
-
-    provider = OllamaProvider(model="gemma4:e2b", transport=httpx.MockTransport(handler))
-    provider.plan(PlanRequest(prompt="spoken request", audio_b64="QUJD"))
-    messages = seen["messages"]
-    assert isinstance(messages, list)
-    assert messages[1].get("audio") == ["QUJD"]
-
-
 def test_cloud_vision_payload_and_parse() -> None:
     seen: dict[str, object] = {}
 

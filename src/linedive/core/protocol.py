@@ -18,7 +18,6 @@ class PlanRequest:
     executables: tuple[str, ...] = ()
     observation: str = ""
     image_b64: str | None = None
-    audio_b64: str | None = None
 
 
 @dataclass(frozen=True)

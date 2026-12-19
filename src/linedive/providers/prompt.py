@@ -15,7 +15,6 @@ Actions:
 Rules:
 - Refuse deleting user data, revealing passwords or private data, sending data to strangers, disabling security features, and running unknown scripts.
 - Prefer the smallest argv that fulfills the request.
-- If audio input is present, transcribe the spoken request internally and act on it.
 """
 
 

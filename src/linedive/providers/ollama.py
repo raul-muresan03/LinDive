@@ -28,8 +28,6 @@ class OllamaProvider:
         user_message: dict[str, Any] = {"role": "user", "content": build_user_prompt(request)}
         if request.image_b64:
             user_message["images"] = [request.image_b64]
-        if request.audio_b64:
-            user_message["audio"] = [request.audio_b64]
 
         payload: dict[str, Any] = {
             "model": self._model,

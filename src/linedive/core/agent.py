@@ -84,28 +84,9 @@ class Agent:
         return self._loop(
             task,
             executables=executables,
-            audio_b64=None,
             dry_run=dry_run,
             confirm=confirm,
             use_vision=use_vision,
-        )
-
-    def run_audio(
-        self,
-        audio_b64: str,
-        executables: tuple[str, ...] = (),
-        *,
-        dry_run: bool = False,
-        confirm: ConfirmCallback | None = None,
-    ) -> AgentResult:
-        """Run one spoken task. The provider transcribes and plans in one call."""
-        return self._loop(
-            "Transcribe the attached audio and act on the spoken request.",
-            executables=executables,
-            audio_b64=audio_b64,
-            dry_run=dry_run,
-            confirm=confirm,
-            use_vision=False,
         )
 
     def _loop(
@@ -113,7 +94,6 @@ class Agent:
         task: str,
         *,
         executables: tuple[str, ...],
-        audio_b64: str | None,
         dry_run: bool,
         confirm: ConfirmCallback | None,
         use_vision: bool,
@@ -129,7 +109,6 @@ class Agent:
                 executables=executables,
                 observation=observation,
                 image_b64=image_b64,
-                audio_b64=audio_b64 if step == 1 else None,
             )
 
             started = time.perf_counter()
