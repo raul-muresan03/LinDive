@@ -41,6 +41,11 @@ BLOCKED_PROGRAMS: frozenset[str] = frozenset(
     }
 )
 
+# Launch flags that turn an allowed program into an arbitrary command runner.
+BLOCKED_LAUNCH_FLAGS: frozenset[str] = frozenset(
+    {"-e", "--execute", "-c", "--command", "--eval", "--exec"}
+)
+
 
 @dataclass(frozen=True)
 class SafetyDecision:
@@ -61,6 +66,11 @@ def check_action(action: PlannedAction) -> SafetyDecision:
         if action.executable in BLOCKED_PROGRAMS:
             return SafetyDecision(
                 False, f"program '{action.executable}' is blocked by the safety gate"
+            )
+        blocked_flag = next((flag for flag in action.argv[1:] if flag in BLOCKED_LAUNCH_FLAGS), "")
+        if blocked_flag:
+            return SafetyDecision(
+                False, f"launch flag '{blocked_flag}' is blocked by the safety gate"
             )
         return SafetyDecision(True, "launch allowed")
 

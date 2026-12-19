@@ -48,3 +48,15 @@ def test_safety_blocks_click_without_coordinates() -> None:
 def test_clarify_is_not_executable() -> None:
     decision = check_action(PlannedAction(action="clarify"))
     assert not decision.allowed
+
+
+def test_safety_blocks_terminal_execute_flag() -> None:
+    decision = check_action(
+        PlannedAction(action="launch", argv=("gnome-terminal", "-e", "firefox"))
+    )
+    assert not decision.allowed
+
+
+def test_safety_blocks_eval_flag() -> None:
+    decision = check_action(PlannedAction(action="launch", argv=("code", "--eval", "x")))
+    assert not decision.allowed
