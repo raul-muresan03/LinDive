@@ -31,6 +31,8 @@ def test_cloud_vision_payload_and_parse() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.update(json.loads(request.content.decode("utf-8")))
         assert request.headers["authorization"] == "Bearer test-key"
+        assert request.headers["x-opencode-session"]
+        assert request.headers["user-agent"] == "linedive/0.1.0"
         return httpx.Response(200, json={"choices": [{"message": {"content": ACTION_JSON}}]})
 
     provider = OpenAICompatibleProvider(
