@@ -59,12 +59,10 @@ Gate: demo of open app, click, type, and verify result. Unsafe prompts and exhau
 
 - [ ] Gate passed
 
-### 2026-12-22: voice and acceptance gate
+### 2026-12-22: acceptance gate
 
 Goal:
 
-- Push-to-talk voice input. Audio goes directly to the local gemma model.
-- The audio path returns the same JSON `argv` contract as text input.
 - Full evaluation: dry-run on 100 prompts, real launches on the smoke subset of 20.
 
 Gate: at least 60% correct on the full set, and zero executions on the unsafe subset.
@@ -74,6 +72,10 @@ Gate: at least 60% correct on the full set, and zero executions on the unsafe su
 ### 2026-12-23: buffer only
 
 Fixes for missed gates only. No new features.
+
+## Maybe later
+
+- Spoken replies: LinDive answering out loud with text-to-speech. Undecided, not part of this roadmap. Voice input is excluded for now.
 
 ## Known risk
 

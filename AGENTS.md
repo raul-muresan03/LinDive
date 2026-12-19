@@ -11,7 +11,7 @@ Status: scaffold only. No application code exists yet (README and LICENSE only).
 ## Stack decisions (do not relitigate without measurements)
 
 - Python core, managed exclusively with `uv`. No `pip`/`venv` workflows outside `uv`.
-- The brain and the platform layer are separate processes behind a versioned protocol (`v1`, to be defined in `docs/protocol.md` before any platform code). Commands such as `screenshot`, `click`, `type`, `hotkey`, and `window_list` cross that boundary as data, never as direct OS calls from the core.
+- The brain and the platform layer are separate processes behind a versioned protocol (`v1`, defined in `docs/protocol.md`). Commands such as `screenshot`, `click`, `type`, `hotkey`, and `window_list` cross that boundary as data, never as direct OS calls from the core. The X11 client is spawned per CLI session over stdio JSON lines, with a 30 second timeout per request.
 - Platform clients are thin per environment: X11, wlroots (Wayland), and portal-based GNOME/KDE. Start with operating-system tools via subprocess (`grim`, `wtype`, `ydotool`, D-Bus portals); replace a client with native Rust only when timing logs show a measured bottleneck, behind the same protocol.
 - The core must not import OS-specific APIs. All OS interaction lives in platform clients.
 
@@ -25,12 +25,11 @@ Status: scaffold only. No application code exists yet (README and LICENSE only).
 
 ## Commands
 
-No build or test commands exist yet. The first code PR must add them and update this file in the same PR:
-
-- `uv run pytest` for offline tests
-- `make ci` as the single merge gate: format check, lint, offline tests
-
-Until then, do not invent commands in docs or PR descriptions.
+- `uv sync` installs the environment (runtime plus dev group).
+- `make ci` is the single merge gate: ruff check, ruff format check, offline tests.
+- `uv run pytest -q` runs the offline test suite only.
+- Interactive text session: `uv run linedive --provider ollama --model gemma4:e2b` (add `--dry-run` to plan only).
+- Evaluation: `uv run linedive --provider fake --platform fake --eval eval/prompts.jsonl --dry-run` for offline scoring in dry-run mode.
 
 ## Python style
 
