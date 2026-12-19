@@ -1,4 +1,4 @@
-# Waydive
+# LinDive
 
 Linux-native, open-source alternative to OpenAI Skydive for Xorg and Wayland. Talk, it clicks.
 
