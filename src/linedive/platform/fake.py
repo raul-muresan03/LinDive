@@ -3,6 +3,10 @@
 from collections.abc import Sequence
 
 
+def _normalize(value: str) -> str:
+    return "".join(char for char in value.lower() if char.isalnum())
+
+
 class FakePlatform:
     """Executor double that records every call."""
 
@@ -12,14 +16,28 @@ class FakePlatform:
         self._windows: list[str] = list(windows)
         self._image_b64 = image_b64
 
+    def _find_window(self, candidate: str) -> str | None:
+        normalized = _normalize(candidate)
+        if not normalized:
+            return None
+        for title in self._windows:
+            if normalized in _normalize(title):
+                return title
+        return None
+
     def launch(self, argv: tuple[str, ...]) -> str:
-        """Record a launch and pretend a window appeared."""
+        """Focus an existing matching window, or record a launch."""
         self.calls.append(("launch", argv))
+        if not argv:
+            raise RuntimeError("launch called with empty argv")
+        existing = self._find_window(argv[0])
+        if existing is not None:
+            return f"focused existing window: {existing}"
         self.launched.append(argv)
-        title = f"{argv[0]} window" if argv else "window"
+        title = f"{argv[0]} window"
         if title not in self._windows:
             self._windows.append(title)
-        return f"launched {argv[0] if argv else ''}"
+        return f"launched {argv[0]}"
 
     def click(self, x: int, y: int) -> str:
         """Record a click."""
@@ -34,9 +52,9 @@ class FakePlatform:
     def focus(self, query: str) -> str:
         """Focus a recorded window or raise, like wmctrl would."""
         self.calls.append(("focus", query))
-        for title in self._windows:
-            if query.lower() in title.lower():
-                return f"focused {title}"
+        found = self._find_window(query)
+        if found is not None:
+            return f"focused {found}"
         raise RuntimeError(f"window not found: {query}")
 
     def windows(self) -> tuple[str, ...]:

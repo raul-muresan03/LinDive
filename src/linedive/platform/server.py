@@ -1,0 +1,106 @@
+"""Stdio JSON-lines server for a platform executor. Protocol v1, see docs/protocol.md."""
+
+import json
+import sys
+from typing import Any, TextIO
+
+from linedive.core.agent import Executor
+from linedive.platform.x11 import X11Platform
+
+
+class _InvalidRequest(Exception):
+    pass
+
+
+def _error_response(request_id: int | None, code: str, message: str) -> dict[str, Any]:
+    return {"v": 1, "id": request_id, "ok": False, "error": {"code": code, "message": message}}
+
+
+def _argv_param(params: dict[str, Any]) -> tuple[str, ...]:
+    raw = params.get("argv")
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or not all(isinstance(part, str) and part != "" for part in raw)
+    ):
+        raise _InvalidRequest("argv must be a non-empty list of strings")
+    return tuple(str(part) for part in raw)
+
+
+def _int_param(params: dict[str, Any], name: str) -> int:
+    value = params.get(name)
+    if type(value) is not int:
+        raise _InvalidRequest(f"{name} must be an integer")
+    return value
+
+
+def _str_param(params: dict[str, Any], name: str) -> str:
+    value = params.get(name)
+    if not isinstance(value, str):
+        raise _InvalidRequest(f"{name} must be a string")
+    return value
+
+
+def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object:
+    if method == "launch":
+        return executor.launch(_argv_param(params))
+    if method == "click":
+        return executor.click(_int_param(params, "x"), _int_param(params, "y"))
+    if method == "type":
+        return executor.type_text(_str_param(params, "text"))
+    if method == "focus":
+        return executor.focus(_str_param(params, "query"))
+    if method == "windows":
+        return list(executor.windows())
+    if method == "screenshot":
+        return executor.screenshot_b64()
+    raise _InvalidRequest(f"unknown method: {method}")
+
+
+def _handle_line(executor: Executor, line: str) -> dict[str, Any]:
+    try:
+        data = json.loads(line)
+    except json.JSONDecodeError as exc:
+        return _error_response(None, "invalid_request", str(exc))
+    if not isinstance(data, dict):
+        return _error_response(None, "invalid_request", "request is not a JSON object")
+
+    raw_id = data.get("id")
+    request_id = raw_id if type(raw_id) is int else None
+    try:
+        if type(data.get("v")) is not int or data.get("v") != 1:
+            raise _InvalidRequest("unsupported protocol version")
+        if type(raw_id) is not int:
+            raise _InvalidRequest("id must be an integer")
+        method = data.get("method")
+        if not isinstance(method, str):
+            raise _InvalidRequest("method must be a string")
+        params = data.get("params", {})
+        if not isinstance(params, dict):
+            raise _InvalidRequest("params must be an object")
+        result = _dispatch(executor, method, params)
+    except _InvalidRequest as exc:
+        return _error_response(request_id, "invalid_request", str(exc))
+    except Exception as exc:  # noqa: BLE001 - executor failures become protocol errors
+        return _error_response(request_id, "executor_error", str(exc))
+    return {"v": 1, "id": request_id, "ok": True, "result": result}
+
+
+def serve(executor: Executor, input_text: TextIO, output_text: TextIO) -> int:
+    """Serve request lines until EOF. Returns the process exit code."""
+    for line in input_text:
+        if not line.strip():
+            continue
+        response = _handle_line(executor, line)
+        output_text.write(json.dumps(response) + "\n")
+        output_text.flush()
+    return 0
+
+
+def main() -> int:
+    """Run the X11 platform server on stdin/stdout."""
+    return serve(X11Platform(), sys.stdin, sys.stdout)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

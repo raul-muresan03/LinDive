@@ -3,7 +3,15 @@
 import base64
 import shutil
 import subprocess
+import time
 from pathlib import Path
+
+_LAUNCH_POLL_SECONDS = 5.0
+_LAUNCH_POLL_INTERVAL = 0.25
+
+
+def _normalize(value: str) -> str:
+    return "".join(char for char in value.lower() if char.isalnum())
 
 
 class X11Platform:
@@ -19,10 +27,46 @@ class X11Platform:
             raise RuntimeError(f"command {args[0]} failed: {detail}")
         return result.stdout
 
+    def _window_entries(self) -> list[tuple[str, str]]:
+        output = self._run_checked(["wmctrl", "-x", "-l"])
+        entries: list[tuple[str, str]] = []
+        for line in output.splitlines():
+            parts = line.split(None, 4)
+            if len(parts) == 5:
+                entries.append((parts[2], parts[4]))
+        return entries
+
+    def _find_window(self, candidate: str) -> str | None:
+        normalized = _normalize(candidate)
+        if not normalized:
+            return None
+        entries = self._window_entries()
+        for _wm_class, title in entries:
+            if normalized in _normalize(title):
+                return title
+        for wm_class, title in entries:
+            normalized_class = _normalize(wm_class)
+            if normalized == normalized_class or normalized_class.startswith(normalized):
+                return title
+        return None
+
+    def _focus_title(self, title: str) -> None:
+        self._run_checked(["wmctrl", "-a", title])
+
     def launch(self, argv: tuple[str, ...]) -> str:
-        """Start a program detached, with stdout/stderr redirected to a log file."""
+        """Focus an existing matching window, or start the program detached.
+
+        After a real start, poll for the new window for up to 5 seconds.
+        No window in that budget is an executor failure, which feeds the
+        brain correction loop instead of a false success.
+        """
         if not argv:
             raise RuntimeError("launch called with empty argv")
+        existing = self._find_window(argv[0])
+        if existing is not None:
+            self._focus_title(existing)
+            return f"focused existing window: {existing}"
+
         resolved = shutil.which(argv[0])
         if resolved is None and Path(argv[0]).is_file():
             resolved = argv[0]
@@ -38,7 +82,18 @@ class X11Platform:
                 cwd=str(Path.home()),
                 start_new_session=True,
             )
-        return f"launched {argv[0]} pid={process.pid}"
+
+        deadline = time.monotonic() + _LAUNCH_POLL_SECONDS
+        while True:
+            found = self._find_window(argv[0])
+            if found is not None:
+                return f"launched {argv[0]} pid={process.pid} window: {found}"
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"launched {argv[0]} but no window appeared within "
+                    f"{_LAUNCH_POLL_SECONDS:.0f} seconds"
+                )
+            time.sleep(_LAUNCH_POLL_INTERVAL)
 
     def click(self, x: int, y: int) -> str:
         """Click at pixel coordinates with xdotool."""
@@ -51,19 +106,17 @@ class X11Platform:
         return f"typed {len(text)} chars"
 
     def focus(self, query: str) -> str:
-        """Bring a window whose title contains query to the front with wmctrl."""
+        """Bring a matching window to the front: title or class match, then wmctrl."""
+        title = self._find_window(query)
+        if title is not None:
+            self._focus_title(title)
+            return f"focused window: {title}"
         self._run_checked(["wmctrl", "-a", query])
         return f"focused window matching: {query}"
 
     def windows(self) -> tuple[str, ...]:
         """List window titles with wmctrl."""
-        output = self._run_checked(["wmctrl", "-l"])
-        titles: list[str] = []
-        for line in output.splitlines():
-            parts = line.split(None, 3)
-            if len(parts) == 4:
-                titles.append(parts[3])
-        return tuple(titles)
+        return tuple(title for _wm_class, title in self._window_entries())
 
     def screenshot_b64(self) -> str | None:
         """Capture the root window as PNG (ImageMagick import, xwd fallback)."""

@@ -16,6 +16,7 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 linedive = "linedive.cli:main"
+linedive-x11-client = "linedive.platform.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/linedive"]

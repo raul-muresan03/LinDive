@@ -76,6 +76,19 @@ def test_click_executes(tmp_path: Path) -> None:
     assert platform.calls == [("click", 10, 20)]
 
 
+def test_launch_focuses_existing_window(tmp_path: Path) -> None:
+    platform = FakePlatform(windows=("Firefox window",))
+    agent = Agent(
+        FakeProvider(),
+        platform,
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    result = agent.run("Open Firefox", confirm=lambda action: True)
+    assert result.status == "done"
+    assert platform.launched == []
+    assert result.observation == "Firefox window"
+
+
 def test_failed_focus_replans_until_launch(tmp_path: Path) -> None:
     stub = StubProvider(
         [
