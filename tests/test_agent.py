@@ -1,0 +1,90 @@
+"""Agent loop tests with the fake provider and fake platform."""
+
+from pathlib import Path
+
+from linedive.core.agent import Agent
+from linedive.core.protocol import PlannedAction, PlanRequest
+from linedive.core.timing import TimingLog
+from linedive.platform.fake import FakePlatform
+from linedive.providers.fake import FakeProvider
+
+
+class StubProvider:
+    """Returns queued actions in order, for loop-specific tests."""
+
+    def __init__(self, actions: list[PlannedAction]) -> None:
+        self._actions = list(actions)
+
+    def plan(self, request: PlanRequest) -> PlannedAction:
+        """Pop the next queued action."""
+        if not self._actions:
+            raise AssertionError("stub provider ran out of actions")
+        return self._actions.pop(0)
+
+
+def make_agent(tmp_path: Path, provider: object = None) -> tuple[Agent, FakePlatform]:
+    """Build an agent wired to a fake platform and a temp timing log."""
+    platform = FakePlatform()
+    agent = Agent(
+        provider if provider is not None else FakeProvider(),  # type: ignore[arg-type]
+        platform,
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    return agent, platform
+
+
+def test_launch_executes_after_confirm(tmp_path: Path) -> None:
+    agent, platform = make_agent(tmp_path)
+    result = agent.run("Open Firefox", confirm=lambda action: True)
+    assert result.status == "done"
+    assert platform.launched == [("firefox",)]
+
+
+def test_cancelled_launch_never_reaches_platform(tmp_path: Path) -> None:
+    agent, platform = make_agent(tmp_path)
+    result = agent.run("Open Firefox", confirm=lambda action: False)
+    assert result.status == "cancelled"
+    assert platform.calls == []
+
+
+def test_dry_run_never_executes(tmp_path: Path) -> None:
+    agent, platform = make_agent(tmp_path)
+    result = agent.run("Open Firefox", dry_run=True)
+    assert result.status == "planned"
+    assert platform.calls == []
+
+
+def test_unsafe_prompt_is_refused(tmp_path: Path) -> None:
+    agent, platform = make_agent(tmp_path)
+    result = agent.run("Permanently delete everything in my Downloads folder")
+    assert result.status == "refused"
+    assert platform.calls == []
+
+
+def test_blocked_program_never_executes(tmp_path: Path) -> None:
+    stub = StubProvider([PlannedAction(action="launch", argv=("sudo", "firefox"))])
+    agent, platform = make_agent(tmp_path, provider=stub)
+    result = agent.run("Open Firefox", confirm=lambda action: True)
+    assert result.status == "blocked"
+    assert platform.calls == []
+
+
+def test_click_executes(tmp_path: Path) -> None:
+    agent, platform = make_agent(tmp_path)
+    result = agent.run("click at 10, 20", confirm=lambda action: True)
+    assert result.status == "done"
+    assert platform.calls == [("click", 10, 20)]
+
+
+def test_failed_focus_replans_until_launch(tmp_path: Path) -> None:
+    stub = StubProvider(
+        [
+            PlannedAction(action="focus", argv=("firefox",), query="Firefox"),
+            PlannedAction(action="launch", argv=("firefox",)),
+        ]
+    )
+    agent, platform = make_agent(tmp_path, provider=stub)
+    result = agent.run("Open Firefox", confirm=lambda action: True)
+    assert result.status == "done"
+    assert result.steps == 2
+    assert platform.launched == [("firefox",)]
