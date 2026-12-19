@@ -1,13 +1,9 @@
-"""Command line entry point: text loop, voice loop, and dry-run evaluation."""
+"""Command line entry point: interactive text loop and dry-run evaluation."""
 
 import argparse
-import base64
 import json
 import os
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from linedive.core.agent import Agent, AgentResult
@@ -16,7 +12,7 @@ from linedive.core.protocol import PlannedAction
 from linedive.core.timing import TimingLog
 from linedive.evaluation import evaluate, load_prompts
 from linedive.platform.fake import FakePlatform
-from linedive.platform.x11 import X11Platform
+from linedive.platform.subprocess_client import SubprocessPlatformClient
 from linedive.providers.base import Provider
 from linedive.providers.cloud import OpenAICompatibleProvider
 from linedive.providers.fake import FakeProvider
@@ -48,7 +44,7 @@ def confirm_interactive(action: PlannedAction) -> bool:
 
 
 def print_result(result: AgentResult) -> None:
-    """Print one agent result for the interactive loops."""
+    """Print one agent result for the interactive loop."""
     if result.action is not None:
         print(f"[{result.status}] {describe_action(result.action)}")
     else:
@@ -81,37 +77,6 @@ def make_provider(args: argparse.Namespace) -> Provider:
     return OllamaProvider(model=model, base_url=base_url)
 
 
-def record_push_to_talk() -> bytes:
-    """Record one push-to-talk WAV clip with a system recorder tool."""
-    commands: list[list[str]] = []
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
-        wav_path = Path(handle.name)
-    if shutil.which("parecord"):
-        commands = [
-            ["parecord", "--quiet", "--format=s16", "--channels=1", "--rate=16000", str(wav_path)]
-        ]
-    elif shutil.which("pw-record"):
-        commands = [["pw-record", str(wav_path)]]
-    elif shutil.which("arecord"):
-        commands = [["arecord", "-q", "-f", "CD", "-t", "wav", str(wav_path)]]
-    if not commands:
-        raise RuntimeError("no recorder found; install pulseaudio-utils (parecord) with nala")
-
-    process = subprocess.Popen(commands[0], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        input("Recording... press Enter to stop: ")
-    finally:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-    try:
-        return wav_path.read_bytes()
-    finally:
-        wav_path.unlink(missing_ok=True)
-
-
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI argument parser."""
     parser = argparse.ArgumentParser(prog="linedive", description=__doc__)
@@ -126,9 +91,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--vision", action="store_true", help="attach an X11 screenshot to the prompt"
     )
     parser.add_argument(
-        "--voice", action="store_true", help="push-to-talk loop (local audio model)"
-    )
-    parser.add_argument(
         "--eval", dest="eval_path", default=None, help="prompts.jsonl to score dry-run"
     )
     parser.add_argument("--limit", type=int, default=None, help="limit evaluation rows")
@@ -138,62 +100,51 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the interactive loop, the voice loop, or the evaluation mode."""
+    """Run the interactive text loop or the evaluation mode."""
     args = build_parser().parse_args(argv)
     provider = make_provider(args)
-    platform: FakePlatform | X11Platform
+    platform: FakePlatform | SubprocessPlatformClient
     if args.platform == "fake":
         platform = FakePlatform()
     else:
-        platform = X11Platform(log_path=args.log.parent / "launched.log")
+        platform = SubprocessPlatformClient()
 
     timing = TimingLog(args.log)
     agent = Agent(provider, platform, timing=timing, max_steps=args.max_steps)
     executables = collect_executables()
     confirm = None if (args.yes or args.dry_run) else confirm_interactive
 
-    if args.eval_path:
-        rows = load_prompts(Path(args.eval_path))
-        summary = evaluate(rows, agent, executables, limit=args.limit)
-        print(json.dumps(summary, indent=2, sort_keys=True))
-        return 0
+    try:
+        if args.eval_path:
+            rows = load_prompts(Path(args.eval_path))
+            summary = evaluate(rows, agent, executables, limit=args.limit)
+            print(json.dumps(summary, indent=2, sort_keys=True))
+            return 0
 
-    if args.voice:
         try:
             while True:
-                typed = input("Press Enter to record, type q and Enter to quit: ")
-                if typed.strip().lower() == "q":
+                task = input("linedive> ")
+                if task.strip() == "/quit":
                     break
-                audio = record_push_to_talk()
-                result = agent.run_audio(
-                    base64.b64encode(audio).decode("ascii"),
+                if not task.strip():
+                    continue
+                result = agent.run(
+                    task,
                     executables,
                     dry_run=args.dry_run,
                     confirm=confirm,
+                    use_vision=args.vision,
                 )
                 print_result(result)
+                if isinstance(platform, SubprocessPlatformClient) and platform.broken:
+                    print("platform client stopped; session ended")
+                    break
         except (EOFError, KeyboardInterrupt):
             pass
         return 0
-
-    try:
-        while True:
-            task = input("linedive> ")
-            if task.strip() == "/quit":
-                break
-            if not task.strip():
-                continue
-            result = agent.run(
-                task,
-                executables,
-                dry_run=args.dry_run,
-                confirm=confirm,
-                use_vision=args.vision,
-            )
-            print_result(result)
-    except (EOFError, KeyboardInterrupt):
-        pass
-    return 0
+    finally:
+        if isinstance(platform, SubprocessPlatformClient):
+            platform.close()
 
 
 if __name__ == "__main__":
