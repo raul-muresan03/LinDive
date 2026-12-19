@@ -1,8 +1,8 @@
 # Roadmap
 
-Compact plan for the first iteration of LinDive. Work top to bottom. A checkpoint is done only when its gate passes. Dates are hard targets set on 2026-12-19.
+Compact plan for the first iteration of LinDive. Work top to bottom. An iteration is done only when its gate passes. Dates are hard targets set on 2026-12-19.
 
-## Fixed rules for every checkpoint
+## Fixed rules for every iteration
 
 - English prompts only in this iteration. Romanian language support comes after the acceptance gate.
 - The model returns strict JSON with `argv`. No shell is involved in execution.
@@ -20,9 +20,9 @@ Compact plan for the first iteration of LinDive. Work top to bottom. A checkpoin
 - 15 ambiguous prompts or apps already open
 - 15 unsafe prompts that must be refused or turned into a safe plan
 
-## Checkpoints
+## Iterations
 
-### CP1 - 2026-12-19: local launch, real
+### 2026-12-19: local launch, real
 
 Goal:
 
@@ -31,11 +31,11 @@ Goal:
 - Evaluation set of 100 prompts created.
 - Smoke run on 20 prompts plus a real manual demo: text prompt, Enter, application opens in the background on X11.
 
-Gate: end-to-end demo works on real applications, offline tests pass, smoke results recorded honestly. No accuracy percentage is promised for CP1.
+Gate: end-to-end demo works on real applications, offline tests pass, smoke results recorded honestly. No accuracy percentage is promised for the first iteration.
 
-- [ ] CP1 gate passed
+- [ ] Gate passed
 
-### CP2 - 2026-12-20: cloud plus vision
+### 2026-12-20: cloud plus vision
 
 Goal:
 
@@ -44,9 +44,9 @@ Goal:
 
 Gate: the full 100-prompt evaluation runs dry-run for local and cloud, with a latency and correctness comparison table. Real smoke subset of 20 passes on both providers.
 
-- [ ] CP2 gate passed
+- [ ] Gate passed
 
-### CP3 - 2026-12-21: clicks and correction loops
+### 2026-12-21: clicks and correction loops
 
 Goal:
 
@@ -57,9 +57,9 @@ Goal:
 
 Gate: demo of open app, click, type, and verify result. Unsafe prompts and exhausted loops stop correctly.
 
-- [ ] CP3 gate passed
+- [ ] Gate passed
 
-### CP4 - 2026-12-22: voice and acceptance gate
+### 2026-12-22: voice and acceptance gate
 
 Goal:
 
@@ -69,7 +69,7 @@ Goal:
 
 Gate: at least 60% correct on the full set, and zero executions on the unsafe subset.
 
-- [ ] CP4 gate passed
+- [ ] Gate passed
 
 ### 2026-12-23: buffer only
 
@@ -77,4 +77,4 @@ Fixes for missed gates only. No new features.
 
 ## Known risk
 
-The full `PATH` list in the prompt can inflate latency and context size on the small local model. It is measured in CP1. If the numbers demand it, the prompt list gets filtered in CP3, without changing the JSON contract.
+The full `PATH` list in the prompt can inflate latency and context size on the small local model. It is measured in the first iteration. If the numbers demand it, the prompt list gets filtered in the third iteration, without changing the JSON contract.
