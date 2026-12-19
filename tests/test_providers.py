@@ -4,9 +4,9 @@ import json
 
 import httpx
 
-from linedive.core.protocol import PlanRequest
-from linedive.providers.cloud import OpenAICompatibleProvider
-from linedive.providers.ollama import OllamaProvider
+from lindive.core.protocol import PlanRequest
+from lindive.providers.cloud import OpenAICompatibleProvider
+from lindive.providers.ollama import OllamaProvider
 
 ACTION_JSON = '{"action": "launch", "argv": ["firefox"], "reason": "test"}'
 
@@ -32,7 +32,7 @@ def test_cloud_vision_payload_and_parse() -> None:
         seen.update(json.loads(request.content.decode("utf-8")))
         assert request.headers["authorization"] == "Bearer test-key"
         assert request.headers["x-opencode-session"]
-        assert request.headers["user-agent"] == "linedive/0.1.0"
+        assert request.headers["user-agent"] == "lindive/0.1.0"
         return httpx.Response(200, json={"choices": [{"message": {"content": ACTION_JSON}}]})
 
     provider = OpenAICompatibleProvider(

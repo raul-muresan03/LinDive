@@ -5,8 +5,8 @@ from typing import Any
 
 import httpx
 
-from linedive.core.protocol import PlannedAction, PlanRequest, parse_model_output
-from linedive.providers.prompt import SYSTEM_PROMPT, build_user_prompt
+from lindive.core.protocol import PlannedAction, PlanRequest, parse_model_output
+from lindive.providers.prompt import SYSTEM_PROMPT, build_user_prompt
 
 
 class OpenAICompatibleProvider:
@@ -57,7 +57,7 @@ class OpenAICompatibleProvider:
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
             "x-opencode-session": self._session_id,
-            "User-Agent": "linedive/0.1.0",
+            "User-Agent": "lindive/0.1.0",
         }
         with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
             response = client.post(

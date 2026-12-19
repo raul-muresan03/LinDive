@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "linedive"
+name = "lindive"
 version = "0.1.0"
 description = "Linux-native voice and text screen agent for Xorg and Wayland"
 readme = "README.md"
@@ -15,11 +15,11 @@ dependencies = ["httpx>=0.27"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
-linedive = "linedive.cli:main"
-linedive-x11-client = "linedive.platform.server:main"
+lindive = "lindive.cli:main"
+lindive-x11-client = "lindive.platform.server:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/linedive"]
+packages = ["src/lindive"]
 
 [tool.ruff]
 line-length = 100

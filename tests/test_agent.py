@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from linedive.core.agent import Agent
-from linedive.core.protocol import PlannedAction, PlanRequest
-from linedive.core.timing import TimingLog
-from linedive.platform.fake import FakePlatform
-from linedive.providers.fake import FakeProvider
+from lindive.core.agent import Agent
+from lindive.core.protocol import PlannedAction, PlanRequest
+from lindive.core.timing import TimingLog
+from lindive.platform.fake import FakePlatform
+from lindive.providers.fake import FakeProvider
 
 
 class StubProvider:

@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from linedive.core.protocol import PlannedAction, PlanRequest
+from lindive.core.protocol import PlannedAction, PlanRequest
 
 
 class Provider(Protocol):

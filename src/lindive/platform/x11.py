@@ -18,7 +18,7 @@ class X11Platform:
     """Executes actions on an X11 session using system tools, never a shell."""
 
     def __init__(self, log_path: Path | None = None) -> None:
-        self._log_path = log_path or Path.home() / ".linedive" / "launched.log"
+        self._log_path = log_path or Path.home() / ".lindive" / "launched.log"
 
     def _run_checked(self, args: list[str], timeout: float = 15.0) -> str:
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)

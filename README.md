@@ -17,8 +17,8 @@ Usage:
 ```bash
 uv sync
 ollama pull gemma4:e2b
-uv run linedive --provider ollama --model gemma4:e2b
-uv run linedive --provider fake --platform fake --eval eval/prompts.jsonl --dry-run
+uv run lindive --provider ollama --model gemma4:e2b
+uv run lindive --provider fake --platform fake --eval eval/prompts.jsonl --dry-run
 make ci
 ```
 

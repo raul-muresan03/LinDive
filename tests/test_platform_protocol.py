@@ -6,9 +6,9 @@ import os
 
 import pytest
 
-from linedive.platform.fake import FakePlatform
-from linedive.platform.server import serve
-from linedive.platform.subprocess_client import SubprocessPlatformClient
+from lindive.platform.fake import FakePlatform
+from lindive.platform.server import serve
+from lindive.platform.subprocess_client import SubprocessPlatformClient
 
 
 def test_serve_roundtrip_with_fake_platform() -> None:

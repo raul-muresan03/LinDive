@@ -3,6 +3,6 @@ __pycache__/
 *.egg-info/
 target/
 .env
-.linedive/
+.lindive/
 .pytest_cache/
 .ruff_cache/

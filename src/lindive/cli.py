@@ -6,17 +6,17 @@ import os
 import sys
 from pathlib import Path
 
-from linedive.core.agent import Agent, AgentResult
-from linedive.core.executables import collect_executables
-from linedive.core.protocol import PlannedAction
-from linedive.core.timing import TimingLog
-from linedive.evaluation import evaluate, load_prompts
-from linedive.platform.fake import FakePlatform
-from linedive.platform.subprocess_client import SubprocessPlatformClient
-from linedive.providers.base import Provider
-from linedive.providers.cloud import OpenAICompatibleProvider
-from linedive.providers.fake import FakeProvider
-from linedive.providers.ollama import OllamaProvider
+from lindive.core.agent import Agent, AgentResult
+from lindive.core.executables import collect_executables
+from lindive.core.protocol import PlannedAction
+from lindive.core.timing import TimingLog
+from lindive.evaluation import evaluate, load_prompts
+from lindive.platform.fake import FakePlatform
+from lindive.platform.subprocess_client import SubprocessPlatformClient
+from lindive.providers.base import Provider
+from lindive.providers.cloud import OpenAICompatibleProvider
+from lindive.providers.fake import FakeProvider
+from lindive.providers.ollama import OllamaProvider
 
 DEFAULT_OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go/v1"
 
@@ -72,14 +72,14 @@ def make_provider(args: argparse.Namespace) -> Provider:
             or DEFAULT_OPENCODE_GO_BASE_URL
         )
         return OpenAICompatibleProvider(model=model, base_url=base_url, api_key=api_key)
-    model = args.model or os.environ.get("LINEDIVE_MODEL", "gemma4:e2b")
+    model = args.model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
     base_url = args.ollama_url or os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
     return OllamaProvider(model=model, base_url=base_url)
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI argument parser."""
-    parser = argparse.ArgumentParser(prog="linedive", description=__doc__)
+    parser = argparse.ArgumentParser(prog="lindive", description=__doc__)
     parser.add_argument("--provider", choices=["ollama", "fake", "opencode-go"], default="ollama")
     parser.add_argument("--platform", choices=["x11", "fake"], default="x11")
     parser.add_argument("--model", default=None, help="model name (see --provider)")
@@ -95,7 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--limit", type=int, default=None, help="limit evaluation rows")
     parser.add_argument("--max-steps", type=int, default=3)
-    parser.add_argument("--log", type=Path, default=Path(".linedive/timing.jsonl"))
+    parser.add_argument("--log", type=Path, default=Path(".lindive/timing.jsonl"))
     return parser
 
 
@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             while True:
-                task = input("linedive> ")
+                task = input("lindive> ")
                 if task.strip() == "/quit":
                     break
                 if not task.strip():

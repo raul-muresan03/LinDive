@@ -17,9 +17,9 @@ Status: scaffold only. No application code exists yet (README and LICENSE only).
 
 ## Planned layout
 
-- `src/linedive/core/` agent loop, safety gate, timing logger (pure Python, offline-testable)
-- `src/linedive/providers/` model adapters over plain HTTP. No vendor SDKs
-- `src/linedive/platform/` protocol types plus the fake client and per-environment clients
+- `src/lindive/core/` agent loop, safety gate, timing logger (pure Python, offline-testable)
+- `src/lindive/providers/` model adapters over plain HTTP. No vendor SDKs
+- `src/lindive/platform/` protocol types plus the fake client and per-environment clients
 - `clients/` future native (Rust) platform clients
 - `tests/` offline tests with fake providers/platforms and synthetic frames
 
@@ -28,8 +28,8 @@ Status: scaffold only. No application code exists yet (README and LICENSE only).
 - `uv sync` installs the environment (runtime plus dev group).
 - `make ci` is the single merge gate: ruff check, ruff format check, offline tests.
 - `uv run pytest -q` runs the offline test suite only.
-- Interactive text session: `uv run linedive --provider ollama --model gemma4:e2b` (add `--dry-run` to plan only).
-- Evaluation: `uv run linedive --provider fake --platform fake --eval eval/prompts.jsonl --dry-run` for offline scoring in dry-run mode.
+- Interactive text session: `uv run lindive --provider ollama --model gemma4:e2b` (add `--dry-run` to plan only).
+- Evaluation: `uv run lindive --provider fake --platform fake --eval eval/prompts.jsonl --dry-run` for offline scoring in dry-run mode.
 
 ## Python style
 
