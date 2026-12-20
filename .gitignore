@@ -6,3 +6,4 @@ target/
 .lindive/
 .pytest_cache/
 .ruff_cache/
+.ua
