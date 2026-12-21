@@ -1,6 +1,6 @@
 # LinDive
 
-Linux-native, open-source alternative to OpenAI Skydive for Xorg and Wayland. Talk, it clicks.
+Linux-native, open-source voice and text screen agent for Xorg and Wayland. Talk, it clicks.
 
 **Status:** working first iteration on the `mvp` branch as of 2026-12-22, not yet merged to `main` and not a packaged release. The real platform is X11 on Linux. Wayland support is planned, not implemented. Run it from source with `uv` on Python 3.12.
 
@@ -33,7 +33,7 @@ Requirements: a Linux X11 session, Python 3.12 through `uv` (pinned in `.python-
 
 ## Limitations
 
-- X11 only. No Wayland client yet, no live video stream or on-screen annotations like Skydive, no spoken replies from the app.
+- X11 only. No Wayland client yet, no live video stream or on-screen annotations, no spoken replies from the app.
 - Local-only by design for now: no cloud model selection, account sign-in, or online inference in the window.
 - Vision click coordinates are not yet aligned: models answer in a relative 0-1000 frame, the executor clicks absolute screen pixels, and screenshots are downscaled. Conversion is the next fix; until then, vision-guided clicks can land in the wrong place. Launch, focus and type are validated on a real desktop; real mouse click and Romanian human dictation are still pending user validation.
 - No installer or desktop entry yet; run from a source checkout.

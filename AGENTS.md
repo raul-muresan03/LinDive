@@ -4,7 +4,7 @@ Instructions for coding agents working in this repository. Project documentation
 
 ## Project snapshot
 
-LinDive is a Linux-native, open-source alternative to OpenAI Skydive for Xorg and Wayland: a text and voice screen agent that sees the screen, clicks, types, and navigates desktop apps.
+LinDive is a Linux-native, open-source text and voice screen agent for Xorg and Wayland that sees the screen, clicks, types, and navigates desktop apps.
 
 Status as of 2026-12-22: working first iteration on the long-running `mvp` branch (not yet merged to `main`). A Tkinter desktop window (`src/app.py`) accepts typed or dictated tasks with session memory of the previous task, the agent plans strict JSON actions through a safety gate and deterministic task pre-filters, and a separate X11 platform subprocess executes them. Wayland is planned, not implemented. There is no CLI: the `lindive` command and `src/cli.py` were removed at the user's request. The only installed script is the internal `lindive-x11-client` platform server entry point used by the subprocess client. The `docs/` folder is local-only and git-ignored at the user's request; `README.md` and this file are the public docs.
 
