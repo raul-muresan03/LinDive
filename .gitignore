@@ -8,3 +8,4 @@ target/
 .ruff_cache/
 .ua
 docs/
+.unslop-anything/
