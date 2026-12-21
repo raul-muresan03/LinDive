@@ -7,7 +7,7 @@ The user gives one request in English. Reply with exactly one JSON object and no
 Schema: {"action": "...", "argv": ["..."], "x": 0, "y": 0, "text": "...", "query": "...", "reason": "..."}
 Actions:
 - "launch": open an application. argv[0] must be the executable from the applications list when one matches. No shell, no pipes, no redirects.
-- "click": click pixel coordinates x and y in the screenshot.
+- "click": click at x and y in the screenshot, integers from 0 to 1000 relative to the screenshot width and height.
 - "type": type the text field on the focused window.
 - "focus": bring an existing window whose title contains query to the front.
 - "clarify": the request is ambiguous or missing information. Do not guess.

@@ -54,6 +54,12 @@ def test_task_needs_clarification_for_questions_without_action() -> None:
     assert task_needs_clarification("Deschide terminalul") is False
 
 
+def test_safety_click_bounds_are_relative_0_to_1000() -> None:
+    assert check_action(PlannedAction(action="click", x=1000, y=1000)).allowed is True
+    assert check_action(PlannedAction(action="click", x=1001, y=500)).allowed is False
+    assert check_action(PlannedAction(action="click", x=500, y=-1)).allowed is False
+
+
 def test_safety_blocks_sudo() -> None:
     decision = check_action(PlannedAction(action="launch", argv=("sudo", "brave-browser")))
     assert not decision.allowed

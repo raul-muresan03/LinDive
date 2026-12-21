@@ -10,11 +10,17 @@ def _normalize(value: str) -> str:
 class FakePlatform:
     """Executor double that records every call."""
 
-    def __init__(self, windows: Sequence[str] = (), image_b64: str | None = None) -> None:
+    def __init__(
+        self,
+        windows: Sequence[str] = (),
+        image_b64: str | None = None,
+        screen_size: tuple[int, int] = (1000, 1000),
+    ) -> None:
         self.calls: list[tuple[object, ...]] = []
         self.launched: list[tuple[str, ...]] = []
         self._windows: list[str] = list(windows)
         self._image_b64 = image_b64
+        self._screen_size = screen_size
 
     def _find_window(self, candidate: str) -> str | None:
         normalized = _normalize(candidate)
@@ -64,3 +70,7 @@ class FakePlatform:
     def screenshot_b64(self) -> str | None:
         """Return the configured fake screenshot, if any."""
         return self._image_b64
+
+    def screen_size(self) -> tuple[int, int]:
+        """Return the configured fake screen size."""
+        return self._screen_size

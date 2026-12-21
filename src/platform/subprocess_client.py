@@ -117,6 +117,18 @@ class SubprocessPlatformClient:
             raise PlatformClientError("screenshot result is not a string or null")
         return result
 
+    def screen_size(self) -> tuple[int, int]:
+        """Request the display size from the platform process."""
+        result = self._request("screen_size", {})
+        if (
+            not isinstance(result, list)
+            or len(result) != 2
+            or not all(type(item) is int and item > 0 for item in result)
+        ):
+            self._mark_broken()
+            raise PlatformClientError("screen_size result is not a pair of positive ints")
+        return (result[0], result[1])
+
     def _expect_str(self, result: Any, method: str) -> str:
         if not isinstance(result, str):
             self._mark_broken()

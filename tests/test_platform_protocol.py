@@ -20,13 +20,14 @@ def test_serve_roundtrip_with_fake_platform() -> None:
         "not json",
         '{"v": 1, "id": 3, "method": "nope", "params": {}}',
         '{"v": 1, "id": 4, "method": "launch", "params": {"argv": ["brave-browser"]}}',
+        '{"v": 1, "id": 5, "method": "screen_size", "params": {}}',
     ]
     requests = "\n".join(request_lines)
     output = io.StringIO()
     assert serve(platform, io.StringIO(requests), output) == 0
 
     lines = [json.loads(line) for line in output.getvalue().splitlines()]
-    assert len(lines) == 5
+    assert len(lines) == 6
     assert lines[0]["ok"] is True
     assert lines[0]["result"] == "launched brave-browser"
     assert lines[1]["result"] == ["brave-browser window"]
@@ -37,6 +38,8 @@ def test_serve_roundtrip_with_fake_platform() -> None:
     # Focus-or-launch on the fake platform: second launch focuses instead.
     assert lines[4]["ok"] is True
     assert lines[4]["result"].startswith("focused existing window")
+    assert lines[5]["ok"] is True
+    assert lines[5]["result"] == [1000, 1000]
 
 
 def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,6 +111,8 @@ def test_subprocess_client_windows_and_screenshot() -> None:
     try:
         windows = client.windows()
         assert isinstance(windows, tuple)
+        width, height = client.screen_size()
+        assert width > 0 and height > 0
         shot = client.screenshot_b64()
         assert shot is None or len(shot) > 0
     finally:

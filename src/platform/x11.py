@@ -45,6 +45,7 @@ class X11Platform:
 
     def __init__(self, log_path: Path | None = None) -> None:
         self._log_path = log_path or Path.home() / ".lindive" / "launched.log"
+        self._screen_size_cache: tuple[int, int] | None = None
 
     def _run_checked(self, args: list[str], timeout: float = 15.0) -> str:
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
@@ -153,6 +154,17 @@ class X11Platform:
     def windows(self) -> tuple[str, ...]:
         """List window titles with wmctrl."""
         return tuple(title for _wm_class, title in self._window_entries())
+
+    def screen_size(self) -> tuple[int, int]:
+        """Return the display size in pixels via xdotool, cached."""
+        if self._screen_size_cache is not None:
+            return self._screen_size_cache
+        output = self._run_checked(["xdotool", "getdisplaygeometry"])
+        parts = output.split()
+        if len(parts) != 2:
+            raise RuntimeError(f"unexpected display geometry: {output!r}")
+        self._screen_size_cache = (int(parts[0]), int(parts[1]))
+        return self._screen_size_cache
 
     def screenshot_b64(self) -> str | None:
         """Capture the root window as PNG (ImageMagick import, xwd fallback)."""

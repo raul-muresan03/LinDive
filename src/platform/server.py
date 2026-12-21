@@ -54,6 +54,9 @@ def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object
         return list(executor.windows())
     if method == "screenshot":
         return executor.screenshot_b64()
+    if method == "screen_size":
+        width, height = executor.screen_size()
+        return [width, height]
     raise _InvalidRequest(f"unknown method: {method}")
 
 

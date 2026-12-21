@@ -145,6 +145,48 @@ class _FlakyClickExecutor:
         return "QUJD"
 
 
+class _RecordingExecutor:
+    """Records clicks as received; screen is 1920x1080."""
+
+    def __init__(self) -> None:
+        self.clicks: list[tuple[int, int]] = []
+
+    def launch(self, argv: tuple[str, ...]) -> str:
+        return "launched"
+
+    def click(self, x: int, y: int) -> str:
+        self.clicks.append((x, y))
+        return "clicked"
+
+    def type_text(self, text: str) -> str:
+        return "typed"
+
+    def focus(self, query: str) -> str:
+        return "focused"
+
+    def windows(self) -> tuple[str, ...]:
+        return ()
+
+    def screenshot_b64(self) -> str | None:
+        return "QUJD"
+
+    def screen_size(self) -> tuple[int, int]:
+        return (1920, 1080)
+
+
+def test_click_relative_coords_convert_to_screen_pixels(tmp_path: Path) -> None:
+    stub = StubProvider([PlannedAction(action="click", x=500, y=250)])
+    executor = _RecordingExecutor()
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    result = agent.run("Click the middle", confirm=lambda action: True)
+    assert result.status == "done"
+    assert executor.clicks == [(960, 270)]
+
+
 def test_vision_screenshot_is_taken_every_step(tmp_path: Path) -> None:
     stub = StubProvider(
         [

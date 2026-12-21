@@ -77,7 +77,12 @@ def check_action(action: PlannedAction) -> SafetyDecision:
         return SafetyDecision(True, "launch allowed")
 
     if action.action == "click":
-        if action.x is None or action.y is None or action.x < 0 or action.y < 0:
+        if (
+            action.x is None
+            or action.y is None
+            or not (0 <= action.x <= 1000)
+            or not (0 <= action.y <= 1000)
+        ):
             return SafetyDecision(False, "click planned without valid coordinates")
         return SafetyDecision(True, "click allowed")
 

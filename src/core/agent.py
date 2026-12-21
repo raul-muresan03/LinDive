@@ -45,6 +45,10 @@ class Executor(Protocol):
         """Return a base64 PNG screenshot, or None when unavailable."""
         ...
 
+    def screen_size(self) -> tuple[int, int]:
+        """Return the screen size in pixels, used to scale relative clicks."""
+        ...
+
 
 @dataclass(frozen=True)
 class AgentResult:
@@ -278,12 +282,27 @@ class Agent:
         if action.action == "click":
             if action.x is None or action.y is None:
                 raise RuntimeError("click without coordinates reached the executor")
-            return self._executor.click(action.x, action.y)
+            width, height = self._screen_size()
+            pixel_x = min(width - 1, max(0, round(action.x / 1000 * width)))
+            pixel_y = min(height - 1, max(0, round(action.y / 1000 * height)))
+            return self._executor.click(pixel_x, pixel_y)
         if action.action == "type":
             return self._executor.type_text(action.text)
         if action.action == "focus":
             return self._executor.focus(action.query or action.executable)
         raise RuntimeError(f"unexecutable action reached the executor: {action.action}")
+
+    def _screen_size(self) -> tuple[int, int]:
+        """Executor screen size, falling back to a 1000x1000 relative frame."""
+        method = getattr(self._executor, "screen_size", None)
+        if callable(method):
+            try:
+                width, height = method()
+                if width > 0 and height > 0:
+                    return int(width), int(height)
+            except Exception:  # noqa: BLE001 - fall back to the relative frame itself
+                return (1000, 1000)
+        return (1000, 1000)
 
     def _safe_screenshot(self) -> str | None:
         try:
