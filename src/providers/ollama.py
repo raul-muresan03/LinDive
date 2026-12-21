@@ -20,6 +20,7 @@ class OllamaProvider:
         think: bool = False,
         num_ctx: int = 8192,
         num_gpu: int | None = None,
+        num_predict: int = 256,
     ) -> None:
         self._model = model
         self._base_url = base_url
@@ -30,6 +31,9 @@ class OllamaProvider:
         self._think = think
         self._num_ctx = num_ctx
         self._num_gpu = num_gpu
+        # Cap generation length: one JSON action needs far fewer tokens,
+        # and an uncapped rambling generation can burn minutes per prompt.
+        self._num_predict = num_predict
         # Raw timing/count fields from the last Ollama response, when present:
         # eval_count, prompt_eval_count, and *_duration values in nanoseconds.
         self.last_metrics: dict[str, Any] = {}
@@ -40,7 +44,11 @@ class OllamaProvider:
         if request.image_b64:
             user_message["images"] = [request.image_b64]
 
-        options: dict[str, Any] = {"temperature": 0, "num_ctx": self._num_ctx}
+        options: dict[str, Any] = {
+            "temperature": 0,
+            "num_ctx": self._num_ctx,
+            "num_predict": self._num_predict,
+        }
         if self._num_gpu is not None:
             options["num_gpu"] = self._num_gpu
         payload: dict[str, Any] = {

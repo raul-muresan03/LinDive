@@ -35,6 +35,7 @@ def test_ollama_payload_and_parse() -> None:
     assert seen["format"] == "json"
     assert seen["think"] is False
     assert seen["options"]["num_ctx"] == 8192
+    assert seen["options"]["num_predict"] == 256
     assert "num_gpu" not in seen["options"]
     assert provider.last_metrics["eval_count"] == 42
     assert provider.last_metrics["eval_duration"] == 1_500_000_000
