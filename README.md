@@ -24,6 +24,13 @@ uv run python -m src.app
 make ci
 ```
 
+Optional desktop launcher, assuming a checkout at `~/LinDive`:
+
+```bash
+cp packaging/lindive.desktop ~/.local/share/applications/
+cp assets/lindive.svg ~/.local/share/icons/hicolor/scalable/apps/lindive.svg
+```
+
 Requirements: a Linux X11 session, Python 3.12 through `uv` (pinned in `.python-version`; the Tk build in uv-managed CPython 3.13 crashes on the tested X server), and the system tools `wmctrl`, `xdotool`, `arecord`, plus ImageMagick `import` or `xwd` with `convert` for screenshots. Ollama local, unless you tick the fake provider.
 
 ## Logs
