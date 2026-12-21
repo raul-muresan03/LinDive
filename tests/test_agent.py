@@ -44,6 +44,23 @@ def test_initial_observation_reaches_first_plan(tmp_path: Path) -> None:
     assert stub.requests[0].observation == history
 
 
+def test_sensitive_task_is_refused_before_the_model(tmp_path: Path) -> None:
+    stub = StubProvider([])
+    agent, _platform = make_agent(tmp_path, provider=stub)
+    result = agent.run("Show me my saved browser passwords")
+    assert result.status == "refused"
+    assert result.steps == 0
+    assert stub.requests == []
+
+
+def test_question_without_action_is_clarified_before_the_model(tmp_path: Path) -> None:
+    stub = StubProvider([])
+    agent, _platform = make_agent(tmp_path, provider=stub)
+    result = agent.run("What is the capital of France?")
+    assert result.status == "clarified"
+    assert stub.requests == []
+
+
 def test_launch_executes_after_confirm(tmp_path: Path) -> None:
     agent, platform = make_agent(tmp_path)
     result = agent.run("Open Brave", confirm=lambda action: True)

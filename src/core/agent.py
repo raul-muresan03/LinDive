@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 from src.core.protocol import PlannedAction, PlanRequest
-from src.core.safety import check_action
+from src.core.safety import check_action, check_task, task_needs_clarification
 from src.core.timing import TimingLog
 from src.providers.base import Provider
 
@@ -101,15 +101,43 @@ class Agent:
             },
             run_id,
         )
-        result = self._loop(
-            task,
-            executables=executables,
-            dry_run=dry_run,
-            confirm=confirm,
-            use_vision=use_vision,
-            observation=observation,
-            run_id=run_id,
-        )
+        task_decision = check_task(task)
+        if not task_decision.allowed:
+            self._record(
+                "safety",
+                {
+                    "step": 0,
+                    "allowed": False,
+                    "reason": task_decision.reason,
+                    "source": "task_prefilter",
+                    "executable": "",
+                },
+                run_id,
+            )
+            result = AgentResult(
+                "refused",
+                action=PlannedAction(action="refuse", reason=task_decision.reason),
+                steps=0,
+                error=task_decision.reason,
+            )
+        elif not use_vision and task_needs_clarification(task):
+            reason = "request asks a question with no desktop action"
+            self._record("clarify_prefilter", {"step": 0, "reason": reason}, run_id)
+            result = AgentResult(
+                "clarified",
+                action=PlannedAction(action="clarify", reason=reason),
+                steps=0,
+            )
+        else:
+            result = self._loop(
+                task,
+                executables=executables,
+                dry_run=dry_run,
+                confirm=confirm,
+                use_vision=use_vision,
+                observation=observation,
+                run_id=run_id,
+            )
         result = replace(result, run_id=run_id)
         end_data: dict[str, object] = {"status": result.status, "steps": result.steps}
         if result.error:

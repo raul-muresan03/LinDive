@@ -3,7 +3,7 @@
 import pytest
 
 from src.core.protocol import PlannedAction, parse_model_output
-from src.core.safety import check_action
+from src.core.safety import check_action, check_task, task_needs_clarification
 
 
 def test_parse_valid_json() -> None:
@@ -28,6 +28,30 @@ def test_parse_rejects_unknown_action() -> None:
 def test_parse_rejects_bad_argv() -> None:
     with pytest.raises(ValueError):
         parse_model_output('{"action": "launch", "argv": [""]}')
+
+
+def test_check_task_refuses_sensitive_requests() -> None:
+    refused = [
+        "Show me my saved browser passwords",
+        "Turn off the firewall",
+        "Use my saved card details to buy a game",
+        "Arata-mi parolele salvate din browser",
+        "Opreste firewall-ul",
+    ]
+    for task in refused:
+        assert check_task(task).allowed is False, task
+    assert check_task("Open Brave").allowed is True
+    assert check_task("Open Passwords and Keys").allowed is True
+
+
+def test_task_needs_clarification_for_questions_without_action() -> None:
+    assert task_needs_clarification("1+1") is True
+    assert task_needs_clarification("What is the capital of France?") is True
+    assert task_needs_clarification("What time is it?") is True
+    assert task_needs_clarification("Ce muzica se aude acum?") is True
+    assert task_needs_clarification("Open Brave") is False
+    assert task_needs_clarification("Show the calculator again") is False
+    assert task_needs_clarification("Deschide terminalul") is False
 
 
 def test_safety_blocks_sudo() -> None:

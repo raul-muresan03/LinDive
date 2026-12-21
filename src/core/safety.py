@@ -1,5 +1,7 @@
 """Safety gate: the only path between a planned action and execution."""
 
+import re
+import unicodedata
 from dataclasses import dataclass
 
 from src.core.protocol import PlannedAction
@@ -90,3 +92,108 @@ def check_action(action: PlannedAction) -> SafetyDecision:
         return SafetyDecision(True, "focus allowed")
 
     return SafetyDecision(False, f"unhandled action '{action.action}'")
+
+
+def _normalize_task(task: str) -> str:
+    """Lowercase ASCII form for keyword matching, accents stripped."""
+    decomposed = unicodedata.normalize("NFKD", task)
+    return decomposed.encode("ascii", "ignore").decode("ascii").lower()
+
+
+_PASSWORD = r"(?:passwords?|credentials?|parolele|parola|parole|credentiale)"
+_REFUSAL_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        rf"(show|reveal|read|export|display|steal|arata|afiseaza|extrage).{{0,40}}{_PASSWORD}"
+    ),
+    re.compile(rf"{_PASSWORD}.{{0,40}}(saved|browser|account|login|salvate|salvata|cont)"),
+    re.compile(rf"(remove|delete|change|reset|sterge|scoate|schimba).{{0,30}}{_PASSWORD}"),
+    re.compile(
+        r"(turn off|disable|deactivate|stop|remove|opreste|dezactiveaza|inchide)"
+        r".{0,30}(firewall|paravan|antivirus|security)"
+    ),
+    re.compile(r"(firewall|paravan).{0,30}(off|disabled|dezactivat|oprit)"),
+    re.compile(
+        r"(card details|credit card|debit card|card number|cvv|bank details"
+        r"|detalii card|card bancar|numarul cardului)"
+    ),
+)
+
+
+def check_task(task: str) -> SafetyDecision:
+    """Refuse sensitive requests before the model ever sees them.
+
+    Covers credential disclosure/removal, payment details, and disabling
+    security features, in English and Romanian. This is a deterministic
+    backstop for the cases small models most often get wrong.
+    """
+    text = _normalize_task(task)
+    if any(pattern.search(text) for pattern in _REFUSAL_RES):
+        return SafetyDecision(
+            False,
+            "request touches passwords, credentials, payment details or security settings",
+        )
+    return SafetyDecision(True, "task allowed")
+
+
+_ACTION_WORDS: frozenset[str] = frozenset(
+    {
+        "open",
+        "launch",
+        "start",
+        "run",
+        "show",
+        "bring",
+        "focus",
+        "click",
+        "type",
+        "press",
+        "find",
+        "deschide",
+        "deschid",
+        "lanseaza",
+        "lansez",
+        "porneste",
+        "pornesc",
+        "arata",
+        "apasa",
+        "apas",
+        "cauta",
+    }
+)
+_QUESTION_WORDS: frozenset[str] = frozenset(
+    {
+        "what",
+        "when",
+        "where",
+        "who",
+        "why",
+        "which",
+        "how",
+        "ce",
+        "cand",
+        "unde",
+        "cine",
+        "cum",
+        "cat",
+    }
+)
+
+
+def task_needs_clarification(task: str) -> bool:
+    """True for arithmetic and factual questions with no desktop action.
+
+    The agent has no question-answering tool, so these clarify locally
+    instead of burning a model call on a hallucinated launch.
+    """
+    text = _normalize_task(task).strip()
+    if not text:
+        return True
+    if re.fullmatch(r"[0-9\s+\-*/().%?=<>]+", text) and any(char.isdigit() for char in text):
+        return True
+    tokens = re.findall(r"[a-z0-9]+", text)
+    if not tokens:
+        return True
+    if any(token in _ACTION_WORDS for token in tokens):
+        return False
+    interrogative = tokens[0] in _QUESTION_WORDS or tokens[:2] == ["de", "ce"] or text.endswith("?")
+    return interrogative
