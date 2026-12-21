@@ -138,6 +138,12 @@ class X11Platform:
         self._run_checked(["xdotool", "mousemove", str(x), str(y), "click", "1"])
         return f"clicked {x},{y}"
 
+    def click_by_name(self, name: str) -> str:
+        """Click an accessible element by name via the system-python helper."""
+        helper = Path(__file__).parent / "atspi_click.py"
+        output = self._run_checked(["/usr/bin/python3", str(helper), name]).strip()
+        return output or f"clicked element: {name}"
+
     def type_text(self, text: str) -> str:
         """Type text into the focused window with xdotool (no shell involved)."""
         self._run_checked(["xdotool", "type", "--clearmodifiers", "--delay", "1", "--", text])

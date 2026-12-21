@@ -29,6 +29,10 @@ class Executor(Protocol):
         """Click at pixel coordinates and return an observation string."""
         ...
 
+    def click_by_name(self, name: str) -> str:
+        """Click an accessible element by name and return an observation string."""
+        ...
+
     def type_text(self, text: str) -> str:
         """Type text into the focused window and return an observation string."""
         ...
@@ -294,6 +298,10 @@ class Agent:
             pixel_x = min(width - 1, max(0, round(action.x / 1000 * width)))
             pixel_y = min(height - 1, max(0, round(action.y / 1000 * height)))
             return self._executor.click(pixel_x, pixel_y)
+        if action.action == "click_by_name":
+            if not action.query:
+                raise RuntimeError("click_by_name without a name reached the executor")
+            return self._executor.click_by_name(action.query)
         if action.action == "type":
             return self._executor.type_text(action.text)
         if action.action == "focus":

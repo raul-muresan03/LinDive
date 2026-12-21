@@ -86,6 +86,11 @@ def check_action(action: PlannedAction) -> SafetyDecision:
             return SafetyDecision(False, "click planned without valid coordinates")
         return SafetyDecision(True, "click allowed")
 
+    if action.action == "click_by_name":
+        if not action.query:
+            return SafetyDecision(False, "click_by_name planned without an element name")
+        return SafetyDecision(True, "click_by_name allowed")
+
     if action.action == "type":
         if not action.text:
             return SafetyDecision(False, "type planned with empty text")

@@ -235,6 +235,18 @@ def test_vision_screenshot_is_taken_every_step(tmp_path: Path) -> None:
     assert [request.image_b64 for request in stub.requests] == ["QUJD", "QUJD"]
 
 
+def test_click_by_name_executes_on_fake_platform(tmp_path: Path) -> None:
+    platform = FakePlatform(windows=("Save dialog",))
+    agent = Agent(
+        FakeProvider(),
+        platform,
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    result = agent.run("Click the Save button", confirm=lambda action: True)
+    assert result.status == "done"
+    assert platform.calls == [("click_by_name", ("Save",))]
+
+
 def test_failed_focus_replans_until_launch(tmp_path: Path) -> None:
     stub = StubProvider(
         [

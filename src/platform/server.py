@@ -57,6 +57,8 @@ def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object
         return executor.launch(_argv_param(params))
     if method == "click":
         return executor.click(_int_param(params, "x"), _int_param(params, "y"))
+    if method == "click_by_name":
+        return executor.click_by_name(_str_param(params, "name"))
     if method == "type":
         return executor.type_text(_str_param(params, "text"))
     if method == "focus":

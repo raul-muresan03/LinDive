@@ -50,6 +50,15 @@ class FakePlatform:
         self.calls.append(("click", x, y))
         return f"clicked {x},{y}"
 
+    def click_by_name(self, name: str) -> str:
+        """Click the first recorded window whose title matches the name."""
+        self.calls.append(("click_by_name", (name,)))
+        normalized = _normalize(name)
+        for title in self._windows:
+            if normalized and normalized in _normalize(title):
+                return f"clicked element: {name} in {title}"
+        raise RuntimeError(f"element not found: {name}")
+
     def type_text(self, text: str) -> str:
         """Record typed text."""
         self.calls.append(("type", text))

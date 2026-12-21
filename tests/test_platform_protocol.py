@@ -23,13 +23,14 @@ def test_serve_roundtrip_with_fake_platform() -> None:
         '{"v": 1, "id": 5, "method": "screen_size", "params": {}}',
         '{"v": 1, "id": 6, "method": "scroll", "params": {"delta_x": 0, "delta_y": 3}}',
         '{"v": 1, "id": 7, "method": "hotkey", "params": {"keys": ["ctrl", "l"]}}',
+        '{"v": 1, "id": 8, "method": "click_by_name", "params": {"name": "brave"}}',
     ]
     requests = "\n".join(request_lines)
     output = io.StringIO()
     assert serve(platform, io.StringIO(requests), output) == 0
 
     lines = [json.loads(line) for line in output.getvalue().splitlines()]
-    assert len(lines) == 8
+    assert len(lines) == 9
     assert lines[0]["ok"] is True
     assert lines[0]["result"] == "launched brave-browser"
     assert lines[1]["result"] == ["brave-browser window"]
@@ -46,6 +47,8 @@ def test_serve_roundtrip_with_fake_platform() -> None:
     assert lines[6]["result"] == "scrolled 0,3"
     assert lines[7]["ok"] is True
     assert lines[7]["result"] == "hotkey ctrl+l"
+    assert lines[8]["ok"] is True
+    assert lines[8]["result"].startswith("clicked element")
 
 
 def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,6 +66,21 @@ def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("src.platform.x11.subprocess.run", fake_run)
     assert X11Platform().click(100, 200) == "clicked 100,200"
     assert captured == [["xdotool", "mousemove", "100", "200", "click", "1"]]
+
+
+def test_x11_click_by_name_invokes_system_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run_checked(args: list[str], timeout: float = 15.0) -> str:
+        captured.append(args)
+        return "clicked Save at 10,20"
+
+    platform = X11Platform()
+    monkeypatch.setattr(platform, "_run_checked", fake_run_checked)
+    assert platform.click_by_name("Save") == "clicked Save at 10,20"
+    assert captured[0][0] == "/usr/bin/python3"
+    assert captured[0][1].endswith("atspi_click.py")
+    assert captured[0][2] == "Save"
 
 
 def test_downscale_png_uses_convert(monkeypatch: pytest.MonkeyPatch) -> None:

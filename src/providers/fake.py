@@ -75,6 +75,16 @@ class FakeProvider:
                 reason="fake provider click",
             )
 
+        button_match = re.search(
+            r"click\s+(?:the\s+)?(.+?)\s+button", request.prompt, re.IGNORECASE
+        )
+        if button_match:
+            return PlannedAction(
+                action="click_by_name",
+                query=button_match.group(1).strip(),
+                reason="fake provider click_by_name",
+            )
+
         type_match = _TYPE_RE.search(request.prompt.strip())
         if type_match is not None and not prompt.startswith("open"):
             return PlannedAction(

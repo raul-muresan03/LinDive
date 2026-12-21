@@ -60,6 +60,11 @@ def test_safety_click_bounds_are_relative_0_to_1000() -> None:
     assert check_action(PlannedAction(action="click", x=500, y=-1)).allowed is False
 
 
+def test_safety_click_by_name_requires_a_query() -> None:
+    assert check_action(PlannedAction(action="click_by_name", query="Save")).allowed is True
+    assert check_action(PlannedAction(action="click_by_name", query="")).allowed is False
+
+
 def test_safety_scroll_bounds() -> None:
     assert check_action(PlannedAction(action="scroll", x=0, y=3)).allowed is True
     assert check_action(PlannedAction(action="scroll", x=-100, y=100)).allowed is True

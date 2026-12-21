@@ -5,10 +5,12 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal
 
-ActionKind = Literal["launch", "click", "type", "focus", "scroll", "hotkey", "clarify", "refuse"]
+ActionKind = Literal[
+    "launch", "click", "click_by_name", "type", "focus", "scroll", "hotkey", "clarify", "refuse"
+]
 
 _ACTIONS: frozenset[str] = frozenset(
-    {"launch", "click", "type", "focus", "scroll", "hotkey", "clarify", "refuse"}
+    {"launch", "click", "click_by_name", "type", "focus", "scroll", "hotkey", "clarify", "refuse"}
 )
 
 

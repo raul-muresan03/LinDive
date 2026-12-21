@@ -91,6 +91,11 @@ class SubprocessPlatformClient:
         result = self._request("click", {"x": x, "y": y})
         return self._expect_str(result, "click")
 
+    def click_by_name(self, name: str) -> str:
+        """Request a by-name click from the platform process."""
+        result = self._request("click_by_name", {"name": name})
+        return self._expect_str(result, "click_by_name")
+
     def type_text(self, text: str) -> str:
         """Request typing from the platform process."""
         result = self._request("type", {"text": text})

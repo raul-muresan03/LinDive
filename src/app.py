@@ -39,6 +39,8 @@ def describe_action(action: PlannedAction) -> str:
         summary = "launch " + " ".join(action.argv)
     elif action.action == "click":
         summary = f"click at {action.x},{action.y}"
+    elif action.action == "click_by_name":
+        summary = f"click element {action.query!r}"
     elif action.action == "type":
         summary = f"type {action.text[:80]!r}"
     elif action.action == "focus":
