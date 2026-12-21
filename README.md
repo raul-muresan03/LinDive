@@ -40,7 +40,7 @@ Requirements: a Linux X11 session, Python 3.12 through `uv` (pinned in `.python-
 
 ## Logs
 
-- `.lindive/timing.jsonl` is the local trace: one JSON object per line with session and run ids, sequence numbers, plan and safety decisions, execution results, UI confirmations, voice events and durations. It rotates once at 5 MB to `.lindive/timing.jsonl.1`. `summarize_trace` in `src/core/timing.py` renders it as compact text lines. It stays on this machine, and typed action text is not written to it.
+- `.lindive/timing.jsonl` is the local trace: one JSON object per line with session and run ids, sequence numbers, plan and safety decisions, execution results, UI confirmations, voice events and durations. It rotates once at 5 MB to `.lindive/timing.jsonl.1`. `summarize_trace` in `src/core/timing.py` renders it as compact text lines. It stays on this machine, and typed action text is not written to it. Automated tests that exercise `run_task` also append fake-provider sessions to this file when run from the repo; filter by provider or session when reading it.
 - `~/.lindive/platform-server.log` captures the platform subprocess stderr.
 
 ## Limitations
