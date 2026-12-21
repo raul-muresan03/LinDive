@@ -6,6 +6,8 @@ Linux-native, open-source voice and text screen agent for Xorg and Wayland. Talk
 
 ![LinDive window](assets/app-window.png)
 
+![LinDive demo](assets/demo.gif)
+
 Current features:
 
 - Desktop window in Tkinter (`src/app.py`, run with `uv run python -m src.app`). Type a task or dictate it: the Mic button records with `arecord`, transcribes locally with faster-whisper (`base` model, downloaded once on first use), and puts the editable transcript in the Task field. Voice never auto-executes; confirmation still gates the run.
