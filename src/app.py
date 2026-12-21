@@ -1,0 +1,264 @@
+"""Tkinter desktop shell for LinDive. Run with: uv run python -m src.app"""
+
+import base64
+import os
+import queue
+import threading
+import tkinter as tk
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from src.core.agent import Agent, Executor
+from src.core.executables import collect_executables
+from src.core.protocol import PlannedAction
+from src.core.safety import check_action
+from src.core.timing import TimingLog
+from src.platform.fake import FakePlatform
+from src.platform.subprocess_client import SubprocessPlatformClient
+from src.providers.base import Provider
+from src.providers.fake import FakeProvider
+from src.providers.ollama import OllamaProvider
+
+Event = tuple[str, Any]
+
+
+def describe_action(action: PlannedAction) -> str:
+    """One-line human summary of a planned action."""
+    if action.action == "launch":
+        summary = "launch " + " ".join(action.argv)
+    elif action.action == "click":
+        summary = f"click at {action.x},{action.y}"
+    elif action.action == "type":
+        summary = f"type {action.text[:80]!r}"
+    elif action.action == "focus":
+        summary = f"focus window matching {action.query!r}"
+    else:
+        summary = action.action
+    return f"{summary} ({action.reason})" if action.reason else summary
+
+
+def make_confirm(events: queue.Queue[Event]) -> Callable[[PlannedAction], bool]:
+    """Confirmation callback for the agent worker thread.
+
+    Posts a confirm event to the UI thread and blocks until the user
+    answers it. Only an explicit Execute click returns True.
+    """
+
+    def confirm(action: PlannedAction) -> bool:
+        done = threading.Event()
+        holder: dict[str, bool] = {"ok": False}
+        events.put(("confirm", (action, done, holder)))
+        done.wait()
+        return holder["ok"]
+
+    return confirm
+
+
+def run_task(
+    task: str,
+    *,
+    dry_run: bool,
+    use_fake: bool,
+    events: queue.Queue[Event],
+    executables: tuple[str, ...] | None = None,
+    fake_image_b64: str | None = None,
+) -> None:
+    """Run one task on a worker thread. All UI updates go through the queue."""
+    provider: Provider
+    executor: Executor
+    if use_fake:
+        provider = FakeProvider()
+        executor = FakePlatform(image_b64=fake_image_b64)
+    else:
+        provider = OllamaProvider(model=os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
+        executor = SubprocessPlatformClient()
+    agent = Agent(
+        provider,
+        executor,
+        timing=TimingLog(Path(".lindive") / "timing.jsonl"),
+    )
+    try:
+        events.put(("log", f"You: {task}"))
+        result = agent.run(
+            task,
+            executables if executables is not None else collect_executables(),
+            dry_run=dry_run,
+            confirm=make_confirm(events),
+        )
+        if result.action is not None:
+            events.put(("log", f"Plan [{result.status}]: {describe_action(result.action)}"))
+            decision = check_action(result.action)
+            verdict = "allowed" if decision.allowed else "blocked"
+            events.put(("log", f"Safety: {verdict} - {decision.reason}"))
+        else:
+            events.put(("log", f"Result [{result.status}]"))
+        if result.error:
+            events.put(("log", f"Error: {result.error}"))
+        if result.observation:
+            events.put(("log", f"Observation: {result.observation}"))
+        if result.status == "done":
+            shot = executor.screenshot_b64()
+            if shot:
+                events.put(("screenshot", shot))
+    except Exception as exc:  # noqa: BLE001 - worker boundary: failures become log events
+        events.put(("log", f"Error: {exc}"))
+    finally:
+        if isinstance(executor, SubprocessPlatformClient):
+            executor.close()
+        events.put(("done", None))
+
+
+class LinDiveApp:
+    """One window: task entry, dry-run toggle, confirm dialog, log, screenshot."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        self._root = root
+        root.title("LinDive")
+        root.geometry("920x680")
+
+        self._events: queue.Queue[Event] = queue.Queue()
+        self._pending: tuple[threading.Event, dict[str, bool]] | None = None
+        self._photo: tk.PhotoImage | None = None
+
+        self._dry_run = tk.BooleanVar(value=True)
+        self._fake = tk.BooleanVar(value=False)
+
+        tk.Label(root, text="Task").pack(anchor="w", padx=8, pady=(8, 0))
+        self._entry = tk.Entry(root)
+        self._entry.pack(fill="x", padx=8)
+        self._entry.bind("<Return>", lambda _event: self._start_run())
+        self._entry.focus_set()
+
+        controls = tk.Frame(root)
+        controls.pack(fill="x", padx=8, pady=6)
+        tk.Checkbutton(controls, text="Dry-run (plan only)", variable=self._dry_run).pack(
+            side="left"
+        )
+        tk.Checkbutton(controls, text="Fake provider (offline test)", variable=self._fake).pack(
+            side="left", padx=12
+        )
+        self._run_button = tk.Button(controls, text="Run", command=self._start_run)
+        self._run_button.pack(side="right")
+
+        tk.Label(root, text="Log").pack(anchor="w", padx=8)
+        self._log = tk.Text(root, height=14, wrap="word", state="disabled")
+        self._log.pack(fill="x", padx=8, pady=(0, 6))
+
+        self._shot_label = tk.Label(root, text="Screenshot after a real execution appears here")
+        self._shot_label.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+
+        root.protocol("WM_DELETE_WINDOW", self._close)
+        self._append_log("Ready. Dry-run is on: Run only plans, executes nothing.")
+        self._poll()
+
+    def _start_run(self) -> None:
+        task = self._entry.get().strip()
+        if not task:
+            self._append_log("Type a task first.")
+            return
+        self._run_button.configure(state="disabled")
+        threading.Thread(
+            target=run_task,
+            kwargs={
+                "task": task,
+                "dry_run": self._dry_run.get(),
+                "use_fake": self._fake.get(),
+                "events": self._events,
+            },
+            daemon=True,
+        ).start()
+
+    def _poll(self) -> None:
+        try:
+            while True:
+                kind, payload = self._events.get_nowait()
+                self._handle(kind, payload)
+        except queue.Empty:
+            pass
+        try:
+            self._root.after(100, self._poll)
+        except tk.TclError:
+            pass
+
+    def _handle(self, kind: str, payload: Any) -> None:
+        if kind == "log":
+            self._append_log(str(payload))
+        elif kind == "screenshot":
+            self._show_screenshot(str(payload))
+        elif kind == "confirm":
+            self._ask_confirm(payload)
+        elif kind == "done":
+            self._run_button.configure(state="normal")
+
+    def _append_log(self, text: str) -> None:
+        self._log.configure(state="normal")
+        self._log.insert("end", text + "\n")
+        self._log.see("end")
+        self._log.configure(state="disabled")
+
+    def _show_screenshot(self, image_b64: str) -> None:
+        photo = tk.PhotoImage(data=base64.b64decode(image_b64))
+        factor = 1
+        while photo.width() // factor > 900:
+            factor *= 2
+        if factor > 1:
+            photo = photo.subsample(factor, factor)
+        self._photo = photo
+        self._shot_label.configure(image=photo, text="")
+
+    def _ask_confirm(self, payload: Any) -> None:
+        action, done, holder = payload
+        self._pending = (done, holder)
+        decision = check_action(action)
+        self._append_log(f"Plan: {describe_action(action)}")
+        self._append_log(f"Safety: allowed - {decision.reason}")
+
+        dialog = tk.Toplevel(self._root)
+        dialog.title("Confirm execution")
+        dialog.transient(self._root)
+        tk.Label(
+            dialog,
+            text=f"{describe_action(action)}\nSafety: allowed - {decision.reason}\nExecute?",
+            wraplength=420,
+            justify="left",
+        ).pack(padx=12, pady=12)
+        buttons = tk.Frame(dialog)
+        buttons.pack(pady=(0, 12))
+        tk.Button(buttons, text="Cancel", command=lambda: self._answer(False, dialog)).pack(
+            side="left", padx=6
+        )
+        tk.Button(buttons, text="Execute", command=lambda: self._answer(True, dialog)).pack(
+            side="left", padx=6
+        )
+        dialog.protocol("WM_DELETE_WINDOW", lambda: self._answer(False, dialog))
+        dialog.focus_set()
+
+    def _answer(self, ok: bool, dialog: tk.Toplevel) -> None:
+        if self._pending is not None:
+            done, holder = self._pending
+            holder["ok"] = ok
+            done.set()
+            self._pending = None
+        dialog.destroy()
+        self._append_log(f"Confirm: {'execute' if ok else 'cancelled'}")
+
+    def _close(self) -> None:
+        if self._pending is not None:
+            done, holder = self._pending
+            holder["ok"] = False
+            done.set()
+            self._pending = None
+        self._root.destroy()
+
+
+def main() -> int:
+    """Launch the LinDive window."""
+    root = tk.Tk()
+    LinDiveApp(root)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
