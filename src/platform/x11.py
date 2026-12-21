@@ -41,6 +41,12 @@ def _normalize(value: str) -> str:
     return "".join(char for char in value.lower() if char.isalnum())
 
 
+# The GUI window and its confirmation dialog are never a capture target:
+# screenshots, geometry and clicks bind to the agent's target window even
+# while the dialog holds focus.
+_OWN_WINDOW_TITLES = frozenset({"LinDive", "Confirm execution"})
+
+
 def _candidate_variants(candidate: str) -> list[str]:
     """Normalized name variants for matching: basename, minus a -stable suffix."""
     base = Path(candidate).name
@@ -56,6 +62,7 @@ class X11Platform:
     def __init__(self, log_path: Path | None = None) -> None:
         self._log_path = log_path or Path.home() / ".lindive" / "launched.log"
         self._screen_size_cache: tuple[int, int] | None = None
+        self._target_window_id: str | None = None
 
     def _run_checked(self, args: list[str], timeout: float = 15.0) -> str:
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
@@ -64,7 +71,8 @@ class X11Platform:
             raise RuntimeError(f"command {args[0]} failed: {detail}")
         return result.stdout
 
-    def _window_entries(self) -> list[tuple[str, str]]:
+    def _window_entries_with_ids(self) -> list[tuple[str, str, str]]:
+        """(Window id, WM class, title) per window, wmctrl listing order."""
         # wmctrl can fail with BadWindow when a window closes mid-listing;
         # one retry rides out that race.
         last_error: RuntimeError | None = None
@@ -74,14 +82,80 @@ class X11Platform:
             except RuntimeError as exc:
                 last_error = exc
                 continue
-            entries: list[tuple[str, str]] = []
+            entries: list[tuple[str, str, str]] = []
             for line in output.splitlines():
                 parts = line.split(None, 4)
                 if len(parts) == 5:
-                    entries.append((parts[2], parts[4]))
+                    entries.append((parts[0], parts[2], parts[4]))
             return entries
         assert last_error is not None
         raise last_error
+
+    def _window_entries(self) -> list[tuple[str, str]]:
+        return [
+            (wm_class, title) for _window_id, wm_class, title in self._window_entries_with_ids()
+        ]
+
+    def _window_id_for_title(self, title: str) -> str | None:
+        """Window id whose title matches exactly, or None."""
+        for window_id, _wm_class, entry_title in self._window_entries_with_ids():
+            if entry_title == title:
+                return window_id
+        return None
+
+    def _remember_target(self, title: str) -> None:
+        """Bind later capture, geometry and clicks to this window by id."""
+        try:
+            window_id = self._window_id_for_title(title)
+        except (RuntimeError, OSError):
+            return
+        if window_id is not None:
+            self._target_window_id = window_id
+
+    def _window_title(self, window_id: str) -> str:
+        try:
+            return self._run_checked(["xdotool", "getwindowname", window_id]).strip()
+        except (RuntimeError, OSError):
+            return ""
+
+    def _capture_window_id(self) -> str | None:
+        """Window id screenshots and geometry bind to for this session.
+
+        The active window wins unless it is the GUI itself (which holds
+        focus whenever the user pressed Run or the dialog is up). Next
+        comes the window last launched/focused through this executor,
+        then the topmost non-GUI window. The winner is latched as the
+        target so a later focus change to the GUI cannot redirect the
+        conversion or the click.
+        """
+        active = self._active_window_id()
+        if active is not None:
+            active_title = self._window_title(active)
+            if active_title and active_title not in _OWN_WINDOW_TITLES:
+                self._target_window_id = active
+                return active
+        if self._target_window_id is not None:
+            return self._target_window_id
+        try:
+            entries = self._window_entries_with_ids()
+        except (RuntimeError, OSError):
+            return None
+        for window_id, _wm_class, title in reversed(entries):
+            if title not in _OWN_WINDOW_TITLES:
+                self._target_window_id = window_id
+                return window_id
+        return None
+
+    def _activate_window(self, window_id: str) -> None:
+        """Raise a window and wait briefly until it holds X focus."""
+        try:
+            self._run_checked(["xdotool", "windowactivate", window_id])
+        except (RuntimeError, OSError):
+            return
+        for _attempt in range(20):
+            if self._active_window_id() == window_id:
+                return
+            time.sleep(0.05)
 
     def _find_window(self, candidate: str) -> str | None:
         variants = _candidate_variants(candidate)
@@ -109,6 +183,7 @@ class X11Platform:
                 self._focus_title(title)
             except RuntimeError:
                 continue
+            self._remember_target(title)
             return title
         return None
 
@@ -145,6 +220,7 @@ class X11Platform:
         while True:
             found = self._find_window(argv[0])
             if found is not None:
+                self._remember_target(found)
                 return f"launched {argv[0]} pid={process.pid} window: {found}"
             if time.monotonic() >= deadline:
                 raise RuntimeError(
@@ -154,7 +230,10 @@ class X11Platform:
             time.sleep(_LAUNCH_POLL_INTERVAL)
 
     def click(self, x: int, y: int) -> str:
-        """Click at pixel coordinates with xdotool."""
+        """Raise the capture window, then click at pixel coordinates."""
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
         self._run_checked(["xdotool", "mousemove", str(x), str(y), "click", "1"])
         return f"clicked {x},{y}"
 
@@ -165,7 +244,10 @@ class X11Platform:
         return output or f"clicked element: {name}"
 
     def type_text(self, text: str) -> str:
-        """Type text into the focused window with xdotool (no shell involved)."""
+        """Raise the capture window, then type into it with xdotool."""
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
         self._run_checked(["xdotool", "type", "--clearmodifiers", "--delay", "1", "--", text])
         return f"typed {len(text)} chars"
 
@@ -175,20 +257,37 @@ class X11Platform:
         if title is not None:
             return f"focused window: {title}"
         self._run_checked(["wmctrl", "-a", query])
+        found = self._find_window(query)
+        if found is not None:
+            self._remember_target(found)
         return f"focused window matching: {query}"
 
     def scroll(self, delta_x: int, delta_y: int) -> str:
-        """Scroll at the current pointer position with xdotool wheel clicks."""
+        """Raise the capture window, park the pointer at its center, scroll."""
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
+            win_x, win_y, win_w, win_h = self.window_geometry()
+            self._run_checked(
+                ["xdotool", "mousemove", str(win_x + win_w // 2), str(win_y + win_h // 2)]
+            )
         for delta, down_code, up_code in ((delta_y, 5, 4), (delta_x, 7, 6)):
             if delta == 0:
                 continue
             code = down_code if delta > 0 else up_code
-            repeat = min(abs(delta), 50)
-            self._run_checked(["xdotool", "click", "--repeat", str(repeat), str(code)])
+            # Separated press/release ticks: the instant press+release of
+            # `xdotool click` is dropped as a wheel event by Chromium.
+            for _tick in range(min(abs(delta), 50)):
+                self._run_checked(["xdotool", "mousedown", str(code)])
+                time.sleep(0.05)
+                self._run_checked(["xdotool", "mouseup", str(code)])
         return f"scrolled {delta_x},{delta_y}"
 
     def hotkey(self, keys: tuple[str, ...]) -> str:
-        """Press a key chord with xdotool (no shell involved)."""
+        """Raise the capture window, then press a key chord with xdotool."""
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
         joined = "+".join(keys)
         self._run_checked(["xdotool", "key", "--clearmodifiers", "--", joined])
         return f"hotkey {joined}"
@@ -209,7 +308,7 @@ class X11Platform:
         return self._screen_size_cache
 
     def window_geometry(self) -> tuple[int, int, int, int]:
-        """Return the active window geometry (x, y, width, height).
+        """Return the capture window geometry (x, y, width, height).
 
         Screenshots capture the client area, so the origin must be the
         client's absolute position. xdotool and wmctrl report a position
@@ -217,12 +316,16 @@ class X11Platform:
         shifted vision clicks one button row down); xwininfo reports the
         true client origin. Fall back to xdotool when xwininfo is absent.
         """
-        active = self._active_window_id()
-        if active is None:
+        capture_id = self._capture_window_id()
+        if capture_id is None:
             width, height = self.screen_size()
             return (0, 0, width, height)
+        if self._active_window_id() != capture_id:
+            # Raise the target first so a following glide or click lands
+            # on it instead of the covering GUI window.
+            self._activate_window(capture_id)
         try:
-            info = self._run_checked(["xwininfo", "-id", active])
+            info = self._run_checked(["xwininfo", "-id", capture_id])
             abs_x = re.search(r"Absolute upper-left X:\s*(-?\d+)", info)
             abs_y = re.search(r"Absolute upper-left Y:\s*(-?\d+)", info)
             width_match = re.search(r"^\s*Width:\s*(\d+)", info, re.MULTILINE)
@@ -236,7 +339,7 @@ class X11Platform:
                 )
         except (OSError, RuntimeError):
             pass
-        output = self._run_checked(["xdotool", "getwindowgeometry", active])
+        output = self._run_checked(["xdotool", "getwindowgeometry", capture_id])
         position = re.search(r"Position: (\d+),(\d+)", output)
         geometry = re.search(r"Geometry: (\d+)x(\d+)", output)
         if not position or not geometry:
@@ -268,7 +371,7 @@ class X11Platform:
         return monitors
 
     def screenshot_b64(self, monitor: int | None = None) -> str | None:
-        """Capture the active window or a monitor index as PNG, downscaled."""
+        """Capture the capture window or a monitor index as PNG, downscaled."""
         import_args: list[str]
         if monitor is not None:
             monitors = self._monitors()
@@ -286,7 +389,7 @@ class X11Platform:
             ]
             active = None
         else:
-            active = self._active_window_id()
+            active = self._capture_window_id()
             import_args = ["import", "-window", active or "root", "png:-"]
         try:
             result = subprocess.run(

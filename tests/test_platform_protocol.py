@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import threading
 
 import pytest
 
@@ -61,11 +62,16 @@ def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def fake_run(args: list[str], **kwargs: object) -> Result:
         captured.append(args)
-        return Result()
+        result = Result()
+        result.stdout = "4242\n" if args[:2] == ["xdotool", "getactivewindow"] else ""
+        if args[:2] == ["xdotool", "getwindowname"]:
+            result.stdout = "Some Window\n"
+        return result
 
     monkeypatch.setattr("src.platform.x11.subprocess.run", fake_run)
     assert X11Platform().click(100, 200) == "clicked 100,200"
-    assert captured == [["xdotool", "mousemove", "100", "200", "click", "1"]]
+    assert captured[-1] == ["xdotool", "mousemove", "100", "200", "click", "1"]
+    assert any(call[:2] == ["xdotool", "windowactivate"] for call in captured[:-1])
 
 
 def test_x11_click_by_name_invokes_system_helper(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -121,6 +127,8 @@ def test_screenshot_captures_active_window(monkeypatch: pytest.MonkeyPatch) -> N
         calls.append(args)
         if args[:2] == ["xdotool", "getactivewindow"]:
             return Result("4242\n")
+        if args[:2] == ["xdotool", "getwindowname"]:
+            return Result("Some Window\n")
         if args[0] == "import":
             return Result(b"\x89PNGbig")
         if args[0] == "convert":
@@ -213,6 +221,8 @@ def test_window_geometry_uses_xwininfo_absolute_position(
     def fake_run_checked(args: list[str], timeout: float = 15.0) -> str:
         if args[:2] == ["xdotool", "getactivewindow"]:
             return "48234505\n"
+        if args[:2] == ["xdotool", "getwindowname"]:
+            return "Qalculate!\n"
         if args[0] == "xwininfo":
             return XWININFO_SAMPLE
         if args[:2] == ["xdotool", "getwindowgeometry"]:
@@ -231,6 +241,8 @@ def test_window_geometry_falls_back_to_xdotool_without_xwininfo(
     def fake_run_checked(args: list[str], timeout: float = 15.0) -> str:
         if args[:2] == ["xdotool", "getactivewindow"]:
             return "48234505\n"
+        if args[:2] == ["xdotool", "getwindowname"]:
+            return "Qalculate!\n"
         if args[0] == "xwininfo":
             raise FileNotFoundError("xwininfo")
         if args[:2] == ["xdotool", "getwindowgeometry"]:
@@ -239,6 +251,122 @@ def test_window_geometry_falls_back_to_xdotool_without_xwininfo(
 
     monkeypatch.setattr(platform, "_run_checked", fake_run_checked)
     assert platform.window_geometry() == (64, 168, 782, 535)
+
+
+def test_capture_window_id_prefers_active_normal_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    platform._target_window_id = "4242"
+    monkeypatch.setattr(platform, "_active_window_id", lambda: "555")
+    monkeypatch.setattr(platform, "_window_title", lambda window_id: "Qalculate!")
+    assert platform._capture_window_id() == "555"
+
+
+def test_capture_window_id_falls_back_to_target_when_app_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform = X11Platform()
+    platform._target_window_id = "4242"
+    monkeypatch.setattr(platform, "_active_window_id", lambda: "9999")
+    monkeypatch.setattr(platform, "_window_title", lambda window_id: "LinDive")
+    assert platform._capture_window_id() == "4242"
+
+
+def test_capture_window_id_skips_empty_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A window destroyed mid-dialog can still answer getactivewindow while
+    # getwindowname already fails; its empty title must not latch as target.
+    platform = X11Platform()
+    platform._target_window_id = "4242"
+    monkeypatch.setattr(platform, "_active_window_id", lambda: "9999")
+    monkeypatch.setattr(platform, "_window_title", lambda window_id: "")
+    assert platform._capture_window_id() == "4242"
+
+
+def test_capture_window_id_topmost_non_app_without_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform = X11Platform()
+    monkeypatch.setattr(platform, "_active_window_id", lambda: "9999")
+    monkeypatch.setattr(platform, "_window_title", lambda window_id: "LinDive")
+    monkeypatch.setattr(
+        platform,
+        "_window_entries_with_ids",
+        lambda: [("111", "x", "Brave"), ("4242", "x", "Qalculate!"), ("9999", "x", "LinDive")],
+    )
+    assert platform._capture_window_id() == "4242"
+
+
+def test_window_geometry_uses_target_when_app_active(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    platform._target_window_id = "4242"
+    seen: list[list[str]] = []
+
+    def fake_run_checked(args: list[str], timeout: float = 15.0) -> str:
+        seen.append(args)
+        if args[:2] == ["xdotool", "getactivewindow"]:
+            return "9999\n"
+        if args[:2] == ["xdotool", "getwindowname"]:
+            return "LinDive\n"
+        if args[:2] == ["xdotool", "windowactivate"]:
+            return ""
+        if args[0] == "xwininfo":
+            return XWININFO_SAMPLE
+        raise AssertionError(f"unexpected args {args}")
+
+    monkeypatch.setattr(platform, "_run_checked", fake_run_checked)
+    assert platform.window_geometry() == (50, 119, 782, 535)
+    assert any(args[0] == "xwininfo" and "4242" in args for args in seen)
+    assert any(args[:2] == ["xdotool", "windowactivate"] and "4242" in args for args in seen)
+
+
+def test_click_activates_capture_window_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(platform, "_capture_window_id", lambda: "4242")
+    monkeypatch.setattr(platform, "_active_window_id", lambda: "4242")
+    monkeypatch.setattr(
+        platform, "_run_checked", lambda args, timeout=15.0: calls.append(args) or ""
+    )
+    assert platform.click(10, 20) == "clicked 10,20"
+    assert calls[0][:2] == ["xdotool", "windowactivate"] and "4242" in calls[0]
+    assert calls[-1][:2] == ["xdotool", "mousemove"]
+
+
+def test_type_text_activates_capture_window_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(platform, "_capture_window_id", lambda: "4242")
+    monkeypatch.setattr(platform, "_active_window_id", lambda: "4242")
+    monkeypatch.setattr(
+        platform, "_run_checked", lambda args, timeout=15.0: calls.append(args) or ""
+    )
+    platform.type_text("+3")
+    assert calls[0][:2] == ["xdotool", "windowactivate"]
+    assert calls[-1][:2] == ["xdotool", "type"]
+
+
+def test_scroll_uses_press_release_ticks(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(platform, "_capture_window_id", lambda: None)
+    monkeypatch.setattr(
+        platform, "_run_checked", lambda args, timeout=15.0: calls.append(args) or ""
+    )
+    assert platform.scroll(0, 2) == "scrolled 0,2"
+    assert calls == [
+        ["xdotool", "mousedown", "5"],
+        ["xdotool", "mouseup", "5"],
+        ["xdotool", "mousedown", "5"],
+        ["xdotool", "mouseup", "5"],
+    ]
+
+
+def test_focus_existing_records_target_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    monkeypatch.setattr(platform, "_find_window", lambda query: "Qalculate!")
+    monkeypatch.setattr(platform, "_focus_title", lambda title: None)
+    monkeypatch.setattr(platform, "_window_id_for_title", lambda title: "4242")
+    assert platform._focus_existing("qalculate-gtk") == "Qalculate!"
+    assert platform._target_window_id == "4242"
 
 
 def test_find_window_matches_reverse_dns_class(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -274,3 +402,40 @@ def test_subprocess_client_windows_and_screenshot() -> None:
         assert shot is None or len(shot) > 0
     finally:
         client.close()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs an X11 display")
+def test_subprocess_client_reopen_after_close() -> None:
+    client = SubprocessPlatformClient(timeout=15.0)
+    try:
+        assert isinstance(client.windows(), tuple)
+        client.close()
+        assert client.broken
+        client.reopen()
+        assert not client.broken
+        assert isinstance(client.windows(), tuple)
+    finally:
+        client.close()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs an X11 display")
+def test_subprocess_client_concurrent_requests() -> None:
+    client = SubprocessPlatformClient(timeout=15.0)
+    errors: list[Exception] = []
+
+    def worker() -> None:
+        try:
+            for _ in range(3):
+                assert isinstance(client.windows(), tuple)
+        except Exception as exc:  # noqa: BLE001 - collected and asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+    finally:
+        client.close()
+    assert errors == []
