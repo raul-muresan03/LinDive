@@ -19,8 +19,10 @@ from src.app import (
     run_task,
     transcribe,
     voice_worker,
+    warmup_model,
 )
 from src.core.protocol import PlannedAction
+from src.providers.fake import FakeProvider
 
 
 def _drain(events: queue.Queue[tuple[str, object]]) -> list[tuple[str, object]]:
@@ -54,6 +56,19 @@ def test_second_run_is_ignored_while_first_runs() -> None:
             app._close()
         except tk.TclError:
             pass
+
+
+def test_warmup_model_reports_ready() -> None:
+    events: queue.Queue[tuple[str, object]] = queue.Queue()
+    warmup_model(
+        "test-model",
+        events,  # type: ignore[arg-type]
+        provider_factory=lambda model: FakeProvider(),  # type: ignore[arg-type]
+    )
+    kind, payload = events.get(timeout=5)
+    assert kind == "log"
+    assert "Model ready: test-model" in str(payload)
+    assert "planned launch" in str(payload)
 
 
 def test_needs_vision_only_for_click_like_tasks() -> None:

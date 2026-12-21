@@ -6,15 +6,17 @@ import queue
 import subprocess
 import tempfile
 import threading
+import time
 import tkinter as tk
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
+from tkinter import ttk
 from typing import Any
 
 from src.core.agent import Agent, Executor
 from src.core.executables import collect_desktop_apps, collect_executables
-from src.core.protocol import PlannedAction
+from src.core.protocol import PlannedAction, PlanRequest
 from src.core.safety import check_action
 from src.core.timing import TimingLog
 from src.platform.fake import FakePlatform
@@ -77,6 +79,7 @@ def run_task(
     timing: TimingLog | None = None,
     history: str = "",
     use_vision: bool | None = None,
+    model: str | None = None,
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue."""
     provider: Provider
@@ -85,7 +88,7 @@ def run_task(
         provider = FakeProvider()
         executor = FakePlatform(image_b64=fake_image_b64)
     else:
-        provider = OllamaProvider(model=os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
+        provider = OllamaProvider(model=model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
         executor = SubprocessPlatformClient()
     agent = Agent(
         provider,
@@ -196,6 +199,32 @@ def voice_worker(
         events.put(("mic_done", None))
 
 
+MODEL_OPTIONS: tuple[str, ...] = (
+    "gemma4:e2b",
+    "qwen3-vl:2b",
+    "qwen3-vl:2b-instruct",
+    "qwen3.5:2b",
+    "qwen3.5:4b",
+    "qwen3-vl:4b",
+)
+
+
+def warmup_model(
+    model: str,
+    events: queue.Queue[Event],
+    provider_factory: Callable[..., Provider] = OllamaProvider,
+) -> None:
+    """Load the selected model in the background so the first task is fast."""
+    start = time.perf_counter()
+    try:
+        provider = provider_factory(model=model)
+        action = provider.plan(PlanRequest(prompt="Open Brave", executables=collect_desktop_apps()))
+        elapsed = time.perf_counter() - start
+        events.put(("log", f"Model ready: {model} ({elapsed:.1f}s, planned {action.action})"))
+    except Exception as exc:  # noqa: BLE001 - warmup failure is reported, never fatal
+        events.put(("log", f"Model warmup failed ({model}): {exc}"))
+
+
 class LinDiveApp:
     """One window: task entry, dry-run toggle, confirm dialog, log, screenshot."""
 
@@ -215,6 +244,9 @@ class LinDiveApp:
 
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
+        default_model = os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
+        self._model_var = tk.StringVar(value=default_model)
+        model_values = (default_model, *(m for m in MODEL_OPTIONS if m != default_model))
 
         tk.Label(root, text="Task").pack(anchor="w", padx=8, pady=(8, 0))
         self._entry = tk.Entry(root)
@@ -230,6 +262,14 @@ class LinDiveApp:
         tk.Checkbutton(controls, text="Fake provider (offline test)", variable=self._fake).pack(
             side="left", padx=12
         )
+        tk.Label(controls, text="Model").pack(side="left", padx=(12, 4))
+        ttk.Combobox(
+            controls,
+            textvariable=self._model_var,
+            values=model_values,
+            state="readonly",
+            width=22,
+        ).pack(side="left")
         self._mic_button = tk.Button(controls, text="Mic", command=self._toggle_mic)
         self._mic_button.pack(side="left", padx=12)
         self._run_button = tk.Button(controls, text="Run", command=self._start_run)
@@ -245,6 +285,11 @@ class LinDiveApp:
         root.protocol("WM_DELETE_WINDOW", self._close)
         self._timing.record("app_start", {"platform": "x11", "dry_run_default": True})
         self._append_log("Ready. Dry-run is on: Run only plans, executes nothing.")
+        threading.Thread(
+            target=warmup_model,
+            args=(self._model_var.get(), self._events),
+            daemon=True,
+        ).start()
         self._poll()
 
     def _toggle_mic(self) -> None:
@@ -293,6 +338,7 @@ class LinDiveApp:
                 "events": self._events,
                 "timing": self._timing,
                 "history": self._last_context,
+                "model": self._model_var.get(),
             },
             daemon=True,
         ).start()
