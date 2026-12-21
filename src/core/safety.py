@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from lindive.core.protocol import PlannedAction
+from src.core.protocol import PlannedAction
 
 BLOCKED_PROGRAMS: frozenset[str] = frozenset(
     {

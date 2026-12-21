@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from lindive.core.agent import Agent
-from lindive.core.protocol import PlannedAction, PlanRequest
-from lindive.core.timing import TimingLog
-from lindive.platform.fake import FakePlatform
-from lindive.providers.fake import FakeProvider
+from src.core.agent import Agent
+from src.core.protocol import PlannedAction, PlanRequest
+from src.core.timing import TimingLog
+from src.platform.fake import FakePlatform
+from src.providers.fake import FakeProvider
 
 
 class StubProvider:

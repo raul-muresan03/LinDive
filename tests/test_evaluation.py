@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from lindive.core.agent import Agent
-from lindive.evaluation import evaluate, load_prompts
-from lindive.platform.fake import FakePlatform
-from lindive.providers.fake import FakeProvider
+from src.core.agent import Agent
+from src.evaluation import evaluate, load_prompts
+from src.platform.fake import FakePlatform
+from src.providers.fake import FakeProvider
 
 PROMPTS_PATH = Path(__file__).resolve().parents[1] / "eval" / "prompts.jsonl"
 

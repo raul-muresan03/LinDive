@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from lindive.core.protocol import PlannedAction, PlanRequest
+from src.core.protocol import PlannedAction, PlanRequest
 
 
 class Provider(Protocol):

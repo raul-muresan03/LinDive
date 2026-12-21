@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from lindive.core.agent import Agent, AgentResult
-from lindive.core.protocol import PlannedAction
+from src.core.agent import Agent, AgentResult
+from src.core.protocol import PlannedAction
 
 
 def load_prompts(path: Path) -> list[dict[str, Any]]:

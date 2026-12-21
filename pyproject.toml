@@ -18,10 +18,10 @@ dependencies = [
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
-lindive-x11-client = "lindive.platform.server:main"
+lindive-x11-client = "src.platform.server:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lindive"]
+packages = ["src"]
 
 [tool.ruff]
 line-length = 100

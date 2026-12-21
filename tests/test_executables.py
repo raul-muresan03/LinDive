@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from lindive.core.executables import collect_executables
+from src.core.executables import collect_executables
 
 
 def test_collect_executables(tmp_path: Path) -> None:

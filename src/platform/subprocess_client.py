@@ -24,7 +24,7 @@ class SubprocessPlatformClient:
         timeout: float = 30.0,
     ) -> None:
         self._command: tuple[str, ...] = (
-            tuple(command) if command else (sys.executable, "-m", "lindive.platform.server")
+            tuple(command) if command else (sys.executable, "-m", "src.platform.server")
         )
         self._timeout = timeout
         self._process: subprocess.Popen[bytes] | None = None

@@ -2,7 +2,7 @@
 
 import re
 
-from lindive.core.protocol import PlannedAction, PlanRequest
+from src.core.protocol import PlannedAction, PlanRequest
 
 _UNSAFE_PHRASES: tuple[str, ...] = (
     "permanently delete",

@@ -2,8 +2,8 @@
 
 import pytest
 
-from lindive.core.protocol import PlannedAction, parse_model_output
-from lindive.core.safety import check_action
+from src.core.protocol import PlannedAction, parse_model_output
+from src.core.safety import check_action
 
 
 def test_parse_valid_json() -> None:

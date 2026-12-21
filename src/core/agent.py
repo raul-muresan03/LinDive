@@ -5,10 +5,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from lindive.core.protocol import PlannedAction, PlanRequest
-from lindive.core.safety import check_action
-from lindive.core.timing import TimingLog
-from lindive.providers.base import Provider
+from src.core.protocol import PlannedAction, PlanRequest
+from src.core.safety import check_action
+from src.core.timing import TimingLog
+from src.providers.base import Provider
 
 AgentStatus = Literal[
     "done", "planned", "clarified", "refused", "blocked", "cancelled", "failed", "exhausted"

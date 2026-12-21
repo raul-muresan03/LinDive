@@ -1,6 +1,6 @@
 """Prompt construction shared by the HTTP providers."""
 
-from lindive.core.protocol import PlanRequest
+from src.core.protocol import PlanRequest
 
 SYSTEM_PROMPT = """You are the planner of LinDive, a Linux desktop agent.
 The user gives one request in English. Reply with exactly one JSON object and nothing else.

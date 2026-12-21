@@ -4,8 +4,8 @@ import json
 import sys
 from typing import Any, TextIO
 
-from lindive.core.agent import Executor
-from lindive.platform.x11 import X11Platform
+from src.core.agent import Executor
+from src.platform.x11 import X11Platform
 
 
 class _InvalidRequest(Exception):

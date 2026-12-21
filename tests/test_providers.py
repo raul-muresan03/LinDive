@@ -4,9 +4,9 @@ import json
 
 import httpx
 
-from lindive.core.protocol import PlanRequest
-from lindive.providers.cloud import OpenAICompatibleProvider
-from lindive.providers.ollama import OllamaProvider
+from src.core.protocol import PlanRequest
+from src.providers.cloud import OpenAICompatibleProvider
+from src.providers.ollama import OllamaProvider
 
 ACTION_JSON = '{"action": "launch", "argv": ["firefox"], "reason": "test"}'
 

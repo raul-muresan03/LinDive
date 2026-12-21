@@ -17,9 +17,9 @@ Status: scaffold only. No application code exists yet (README and LICENSE only).
 
 ## Planned layout
 
-- `src/lindive/core/` agent loop, safety gate, timing logger (pure Python, offline-testable)
-- `src/lindive/providers/` model adapters over plain HTTP. No vendor SDKs
-- `src/lindive/platform/` protocol types plus the fake client and per-environment clients
+- `src/core/` agent loop, safety gate, timing logger (pure Python, offline-testable)
+- `src/providers/` model adapters over plain HTTP. No vendor SDKs
+- `src/platform/` protocol types plus the fake client and per-environment clients
 - `clients/` future native (Rust) platform clients
 - `tests/` offline tests with fake providers/platforms and synthetic frames
 

@@ -4,8 +4,8 @@ from typing import Any
 
 import httpx
 
-from lindive.core.protocol import PlannedAction, PlanRequest, parse_model_output
-from lindive.providers.prompt import SYSTEM_PROMPT, build_user_prompt
+from src.core.protocol import PlannedAction, PlanRequest, parse_model_output
+from src.providers.prompt import SYSTEM_PROMPT, build_user_prompt
 
 
 class OllamaProvider:
