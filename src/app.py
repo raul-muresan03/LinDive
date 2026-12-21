@@ -177,6 +177,7 @@ class LinDiveApp:
         root.geometry("920x680")
 
         self._events: queue.Queue[Event] = queue.Queue()
+        self._running = False
         self._pending: tuple[threading.Event, dict[str, bool]] | None = None
         self._photo: tk.PhotoImage | None = None
         self._recording_proc: subprocess.Popen[bytes] | None = None
@@ -241,10 +242,14 @@ class LinDiveApp:
         self._append_log("Recording... press Stop when done. Nothing runs automatically.")
 
     def _start_run(self) -> None:
+        if self._running:
+            self._append_log("Already running. Wait for the current result.")
+            return
         task = self._entry.get().strip()
         if not task:
             self._append_log("Type a task first.")
             return
+        self._running = True
         self._run_button.configure(state="disabled")
         threading.Thread(
             target=run_task,
@@ -283,6 +288,7 @@ class LinDiveApp:
         elif kind == "mic_done":
             self._mic_button.configure(text="Mic", state="normal")
         elif kind == "done":
+            self._running = False
             self._run_button.configure(state="normal")
 
     def _append_log(self, text: str) -> None:

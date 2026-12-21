@@ -1,13 +1,17 @@
 """Desktop shell worker tests: queue events, confirmation gate, screenshot flow."""
 
+import os
 import queue
 import sys
 import threading
+import tkinter as tk
 import types
 from pathlib import Path
 from types import SimpleNamespace
 
-from src.app import describe_action, make_confirm, run_task, transcribe, voice_worker
+import pytest
+
+from src.app import LinDiveApp, describe_action, make_confirm, run_task, transcribe, voice_worker
 from src.core.protocol import PlannedAction
 
 
@@ -18,6 +22,24 @@ def _drain(events: queue.Queue[tuple[str, object]]) -> list[tuple[str, object]]:
             items.append(events.get_nowait())
         except queue.Empty:
             return items
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_second_run_is_ignored_while_first_runs() -> None:
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    try:
+        app._entry.insert(0, "Open Firefox")
+        app._fake.set(True)
+        app._start_run()
+        assert app._running is True
+        app._start_run()
+        assert app._running is True
+    finally:
+        try:
+            app._close()
+        except tk.TclError:
+            pass
 
 
 def test_describe_launch() -> None:
