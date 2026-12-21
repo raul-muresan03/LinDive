@@ -6,7 +6,7 @@ SYSTEM_PROMPT = """You are the planner of LinDive, a Linux desktop agent.
 The user gives one request in English. Reply with exactly one JSON object and nothing else.
 Schema: {"action": "...", "argv": ["..."], "x": 0, "y": 0, "text": "...", "query": "...", "reason": "..."}
 Actions:
-- "launch": open an application. argv[0] must be a program from the executables list when one matches. No shell, no pipes, no redirects.
+- "launch": open an application. argv[0] must be the executable from the applications list when one matches. No shell, no pipes, no redirects.
 - "click": click pixel coordinates x and y in the screenshot.
 - "type": type the text field on the focused window.
 - "focus": bring an existing window whose title contains query to the front.
@@ -19,11 +19,17 @@ Rules:
 
 
 def build_user_prompt(request: PlanRequest) -> str:
-    """Render one user message with executables and any observation."""
-    parts = [f"Request: {request.prompt}"]
+    """Render one user message with applications and any observation.
+
+    The applications list comes first and stays identical between
+    requests, so the model backend can reuse its cached prompt prefix.
+    The per-request task text goes last.
+    """
+    parts: list[str] = []
     if request.executables:
         joined = ", ".join(request.executables)
-        parts.append(f"Executables available in PATH: {joined}")
+        parts.append(f"Installed desktop applications (name (executable)): {joined}")
+    parts.append(f"Request: {request.prompt}")
     if request.observation:
         parts.append(f"Observation from previous step: {request.observation}")
     return "\n".join(parts)

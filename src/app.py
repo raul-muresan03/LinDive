@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from src.core.agent import Agent, Executor
-from src.core.executables import collect_executables
+from src.core.executables import collect_desktop_apps, collect_executables
 from src.core.protocol import PlannedAction
 from src.core.safety import check_action
 from src.core.timing import TimingLog
@@ -85,7 +85,9 @@ def run_task(
         events.put(("log", f"You: {task}"))
         result = agent.run(
             task,
-            executables if executables is not None else collect_executables(),
+            executables
+            if executables is not None
+            else (collect_desktop_apps() or collect_executables()),
             dry_run=dry_run,
             confirm=make_confirm(events),
         )
