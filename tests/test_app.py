@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.app import (
+    HotkeyParser,
     LinDiveApp,
     _InstantProvider,
     _marker_box,
@@ -188,6 +189,20 @@ def test_escape_cancels_by_closing_worker_executor() -> None:
             app._close()
         except tk.TclError:
             pass
+
+
+def test_hotkey_parser_ctrl_space_and_escape() -> None:
+    parser = HotkeyParser()
+    assert parser.feed("    detail: 65") is None
+    assert (
+        parser.feed("    modifiers: locked 0x0 latched 0x0 base 0x4 effective 0x4") == "hotkey_mic"
+    )
+    assert parser.feed("    detail: 9") is None
+    assert (
+        parser.feed("    modifiers: locked 0x0 latched 0x0 base 0x0 effective 0x0") == "hotkey_esc"
+    )
+    assert parser.feed("    detail: 65") is None
+    assert parser.feed("    modifiers: locked 0x0 latched 0x0 base 0x0 effective 0x0") is None
 
 
 def test_describe_launch() -> None:

@@ -387,6 +387,42 @@ def warmup_model(
         events.put(("log", f"Model warmup failed ({model}): {exc}"))
 
 
+class HotkeyParser:
+    """Parse `xinput test-xi2 --root` key events into app hotkey kinds."""
+
+    def __init__(self) -> None:
+        self._detail: int | None = None
+
+    def feed(self, line: str) -> str | None:
+        """Consume one xinput output line; return a hotkey kind or None."""
+        detail_match = re.search(r"detail:\s*(\d+)", line)
+        if detail_match:
+            self._detail = int(detail_match.group(1))
+            return None
+        if self._detail is None or "modifiers:" not in line:
+            return None
+        modifier_match = re.search(r"(?:effective|base) 0x([0-9a-fA-F]+)", line)
+        modifiers = int(modifier_match.group(1), 16) if modifier_match else 0
+        detail = self._detail
+        self._detail = None
+        if detail == 9:
+            return "hotkey_esc"
+        if detail == 65 and modifiers & 0x4:
+            return "hotkey_mic"
+        return None
+
+
+def hotkey_listener(proc: subprocess.Popen[str], events: queue.Queue[Event]) -> None:
+    """Forward parsed global X11 hotkeys from an xinput process to the UI."""
+    if proc.stdout is None:
+        return
+    parser = HotkeyParser()
+    for line in proc.stdout:
+        kind = parser.feed(line)
+        if kind is not None:
+            events.put((kind, None))
+
+
 class LinDiveApp:
     """One window: task entry, dry-run toggle, confirm dialog, log, screenshot."""
 
@@ -406,6 +442,7 @@ class LinDiveApp:
         self._marker_photo: tk.PhotoImage | None = None
         self._recording_proc: subprocess.Popen[bytes] | None = None
         self._recording_path: Path | None = None
+        self._hotkey_proc: subprocess.Popen[str] | None = None
 
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
@@ -461,7 +498,29 @@ class LinDiveApp:
             args=(self._model_var.get(), self._events),
             daemon=True,
         ).start()
+        self._start_hotkey_listener()
         self._poll()
+
+    def _start_hotkey_listener(self) -> None:
+        """Listen for global Esc / Ctrl+Space on X11 via xinput, if available."""
+        if not os.environ.get("DISPLAY") or shutil.which("xinput") is None:
+            return
+        try:
+            self._hotkey_proc = subprocess.Popen(
+                ["xinput", "test-xi2", "--root"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+            )
+        except OSError:
+            self._hotkey_proc = None
+            return
+        threading.Thread(
+            target=hotkey_listener,
+            args=(self._hotkey_proc, self._events),
+            daemon=True,
+        ).start()
 
     def _toggle_mic(self) -> None:
         if self._recording_proc is not None and self._recording_path is not None:
@@ -568,6 +627,10 @@ class LinDiveApp:
             self._entry.delete(0, "end")
             self._entry.insert(0, str(payload))
             self._entry.focus_set()
+        elif kind == "hotkey_esc":
+            self._cancel_current()
+        elif kind == "hotkey_mic":
+            self._toggle_mic()
         elif kind == "mic_done":
             self._mic_button.configure(text="Mic", state="normal")
         elif kind == "done":
@@ -676,6 +739,9 @@ class LinDiveApp:
             self._append_log("Cancel requested: platform session closed.")
 
     def _close(self) -> None:
+        if self._hotkey_proc is not None:
+            self._hotkey_proc.terminate()
+            self._hotkey_proc = None
         if self._recording_proc is not None:
             self._recording_proc.terminate()
             self._recording_proc = None
