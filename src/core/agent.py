@@ -1,8 +1,9 @@
 """Agent loop: plan, pass the safety gate, confirm, execute, observe."""
 
 import time
+import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 from src.core.protocol import PlannedAction, PlanRequest
@@ -54,6 +55,7 @@ class AgentResult:
     observation: str = ""
     steps: int = 0
     error: str = ""
+    run_id: str = ""
 
 
 class Agent:
@@ -81,13 +83,32 @@ class Agent:
         use_vision: bool = False,
     ) -> AgentResult:
         """Run one text task through the loop."""
-        return self._loop(
+        run_id = uuid.uuid4().hex
+        self._record(
+            "run_start",
+            {
+                "task": task[:240],
+                "dry_run": dry_run,
+                "use_vision": use_vision,
+                "max_steps": self._max_steps,
+                "provider": type(self._provider).__name__,
+            },
+            run_id,
+        )
+        result = self._loop(
             task,
             executables=executables,
             dry_run=dry_run,
             confirm=confirm,
             use_vision=use_vision,
+            run_id=run_id,
         )
+        result = replace(result, run_id=run_id)
+        end_data: dict[str, object] = {"status": result.status, "steps": result.steps}
+        if result.error:
+            end_data["error"] = result.error
+        self._record("run_end", end_data, run_id)
+        return result
 
     def _loop(
         self,
@@ -97,6 +118,7 @@ class Agent:
         dry_run: bool,
         confirm: ConfirmCallback | None,
         use_vision: bool,
+        run_id: str,
     ) -> AgentResult:
         observation = ""
         for step in range(1, self._max_steps + 1):
@@ -117,7 +139,13 @@ class Agent:
             except (ValueError, TypeError) as exc:
                 self._record(
                     "plan_invalid",
-                    {"step": step, "duration_ms": self._elapsed_ms(started), "error": str(exc)},
+                    {
+                        "step": step,
+                        "duration_ms": self._elapsed_ms(started),
+                        "error_type": type(exc).__name__,
+                        "error": str(exc)[:300],
+                    },
+                    run_id,
                 )
                 if step >= self._max_steps:
                     return AgentResult("failed", steps=step, error=str(exc))
@@ -126,12 +154,28 @@ class Agent:
             except Exception as exc:  # noqa: BLE001 - provider transport and HTTP errors land here
                 self._record(
                     "plan_error",
-                    {"step": step, "duration_ms": self._elapsed_ms(started), "error": str(exc)},
+                    {
+                        "step": step,
+                        "duration_ms": self._elapsed_ms(started),
+                        "error_type": type(exc).__name__,
+                        "error": str(exc)[:300],
+                    },
+                    run_id,
                 )
                 return AgentResult("failed", steps=step, error=str(exc))
             self._record(
                 "plan",
-                {"step": step, "duration_ms": self._elapsed_ms(started), "action": action.action},
+                {
+                    "step": step,
+                    "duration_ms": self._elapsed_ms(started),
+                    "action": action.action,
+                    "argv": list(action.argv),
+                    "x": action.x,
+                    "y": action.y,
+                    "query": action.query[:120],
+                    "reason": action.reason[:200],
+                },
+                run_id,
             )
 
             if action.action == "clarify":
@@ -141,7 +185,14 @@ class Agent:
 
             decision = check_action(action)
             self._record(
-                "safety", {"step": step, "allowed": decision.allowed, "reason": decision.reason}
+                "safety",
+                {
+                    "step": step,
+                    "allowed": decision.allowed,
+                    "reason": decision.reason,
+                    "executable": action.executable,
+                },
+                run_id,
             )
             if not decision.allowed:
                 return AgentResult("blocked", action=action, steps=step, error=decision.reason)
@@ -158,7 +209,13 @@ class Agent:
             except Exception as exc:  # noqa: BLE001 - executor failures feed the correction loop
                 self._record(
                     "execute_error",
-                    {"step": step, "duration_ms": self._elapsed_ms(started), "error": str(exc)},
+                    {
+                        "step": step,
+                        "duration_ms": self._elapsed_ms(started),
+                        "error_type": type(exc).__name__,
+                        "error": str(exc)[:500],
+                    },
+                    run_id,
                 )
                 if step >= self._max_steps:
                     return AgentResult("exhausted", action=action, steps=step, error=str(exc))
@@ -172,6 +229,7 @@ class Agent:
                     "action": action.action,
                     "result": result_text[:200],
                 },
+                run_id,
             )
             return AgentResult(
                 "done", action=action, observation=self._windows_text(result_text), steps=step
@@ -205,9 +263,10 @@ class Agent:
             return fallback
         return "; ".join(titles) if titles else fallback
 
-    def _record(self, event: str, data: dict[str, object]) -> None:
+    def _record(self, event: str, data: dict[str, object], run_id: str = "") -> None:
         if self._timing is not None:
-            self._timing.record(event, data)
+            merged = {"run_id": run_id, **data} if run_id else data
+            self._timing.record(event, merged)
 
     @staticmethod
     def _elapsed_ms(started: float) -> float:

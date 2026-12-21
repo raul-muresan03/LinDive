@@ -19,4 +19,9 @@ uv sync
 make ci
 ```
 
+## Logs
+
+- `.lindive/timing.jsonl` is the local trace: one JSON object per line with session and run ids, sequence numbers, plan and safety decisions, execution results and UI events. It rotates once at 5 MB. It stays on this machine.
+- `~/.lindive/platform-server.log` captures the platform subprocess stderr.
+
 License: MIT (see `LICENSE`).

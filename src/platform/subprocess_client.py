@@ -7,8 +7,9 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from pathlib import Path
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, BinaryIO, Self
 
 
 class PlatformClientError(RuntimeError):
@@ -32,6 +33,7 @@ class SubprocessPlatformClient:
         self._broken = False
         self._started = False
         self._buffer = bytearray()
+        self._stderr_handle: BinaryIO | None = None
 
     @property
     def broken(self) -> bool:
@@ -62,12 +64,22 @@ class SubprocessPlatformClient:
                 process.stdin.close()
         except OSError:
             process.kill()
+            self._close_stderr()
             return
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+        self._close_stderr()
+
+    def _close_stderr(self) -> None:
+        if self._stderr_handle is not None:
+            try:
+                self._stderr_handle.close()
+            except OSError:
+                pass
+            self._stderr_handle = None
 
     def launch(self, argv: tuple[str, ...]) -> str:
         """Request a launch from the platform process."""
@@ -120,10 +132,17 @@ class SubprocessPlatformClient:
         if self._started:
             self._mark_broken()
             raise PlatformClientError("platform client exited unexpectedly")
+        try:
+            log_path = Path.home() / ".lindive" / "platform-server.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._stderr_handle = log_path.open("ab")
+        except OSError:
+            self._stderr_handle = None
         self._process = subprocess.Popen(
             list(self._command),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
+            stderr=self._stderr_handle or subprocess.DEVNULL,
         )
         self._started = True
         return self._process

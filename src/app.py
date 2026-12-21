@@ -65,6 +65,7 @@ def run_task(
     events: queue.Queue[Event],
     executables: tuple[str, ...] | None = None,
     fake_image_b64: str | None = None,
+    timing: TimingLog | None = None,
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue."""
     provider: Provider
@@ -78,7 +79,7 @@ def run_task(
     agent = Agent(
         provider,
         executor,
-        timing=TimingLog(Path(".lindive") / "timing.jsonl"),
+        timing=timing or TimingLog(Path(".lindive") / "timing.jsonl"),
     )
     try:
         events.put(("log", f"You: {task}"))
@@ -177,6 +178,7 @@ class LinDiveApp:
         root.geometry("920x680")
 
         self._events: queue.Queue[Event] = queue.Queue()
+        self._timing = TimingLog(Path(".lindive") / "timing.jsonl")
         self._running = False
         self._pending: tuple[threading.Event, dict[str, bool]] | None = None
         self._photo: tk.PhotoImage | None = None
@@ -213,6 +215,7 @@ class LinDiveApp:
         self._shot_label.pack(fill="both", expand=True, padx=8, pady=(0, 8))
 
         root.protocol("WM_DELETE_WINDOW", self._close)
+        self._timing.record("app_start", {"platform": "x11", "dry_run_default": True})
         self._append_log("Ready. Dry-run is on: Run only plans, executes nothing.")
         self._poll()
 
@@ -222,6 +225,7 @@ class LinDiveApp:
             path = self._recording_path
             self._recording_proc = None
             self._recording_path = None
+            self._timing.record("voice_recording_stopped", {"path": path.name})
             self._mic_button.configure(text="Transcribing...", state="disabled")
             threading.Thread(
                 target=voice_worker,
@@ -238,6 +242,7 @@ class LinDiveApp:
             self._append_log(f"Microphone error: {exc}")
             return
         self._recording_path = path
+        self._timing.record("voice_recording_started", {"path": path.name})
         self._mic_button.configure(text="Stop")
         self._append_log("Recording... press Stop when done. Nothing runs automatically.")
 
@@ -258,6 +263,7 @@ class LinDiveApp:
                 "dry_run": self._dry_run.get(),
                 "use_fake": self._fake.get(),
                 "events": self._events,
+                "timing": self._timing,
             },
             daemon=True,
         ).start()
@@ -266,7 +272,22 @@ class LinDiveApp:
         try:
             while True:
                 kind, payload = self._events.get_nowait()
-                self._handle(kind, payload)
+                try:
+                    self._handle(kind, payload)
+                except Exception as exc:  # noqa: BLE001 - UI boundary: log and keep polling
+                    self._timing.record(
+                        "ui_error",
+                        {
+                            "event_kind": kind,
+                            "error_type": type(exc).__name__,
+                            "error": str(exc)[:300],
+                        },
+                        level="error",
+                    )
+                    try:
+                        self._append_log(f"UI error on {kind}: {exc}")
+                    except tk.TclError:
+                        pass
         except queue.Empty:
             pass
         try:
@@ -278,10 +299,12 @@ class LinDiveApp:
         if kind == "log":
             self._append_log(str(payload))
         elif kind == "screenshot":
+            self._timing.record("ui_screenshot", {"chars": len(str(payload))})
             self._show_screenshot(str(payload))
         elif kind == "confirm":
             self._ask_confirm(payload)
         elif kind == "transcript":
+            self._timing.record("voice_transcript", {"chars": len(str(payload))})
             self._entry.delete(0, "end")
             self._entry.insert(0, str(payload))
             self._entry.focus_set()
@@ -310,6 +333,9 @@ class LinDiveApp:
     def _ask_confirm(self, payload: Any) -> None:
         action, done, holder = payload
         self._pending = (done, holder)
+        self._timing.record(
+            "confirm_shown", {"action": action.action, "executable": action.executable}
+        )
         decision = check_action(action)
         self._append_log(f"Plan: {describe_action(action)}")
         self._append_log(f"Safety: allowed - {decision.reason}")
@@ -341,6 +367,7 @@ class LinDiveApp:
             done.set()
             self._pending = None
         dialog.destroy()
+        self._timing.record("confirm_answer", {"ok": ok})
         self._append_log(f"Confirm: {'execute' if ok else 'cancelled'}")
 
     def _close(self) -> None:
@@ -353,6 +380,7 @@ class LinDiveApp:
             holder["ok"] = False
             done.set()
             self._pending = None
+        self._timing.record("app_close", {})
         self._root.destroy()
 
 
