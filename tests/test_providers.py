@@ -33,6 +33,7 @@ def test_ollama_payload_and_parse() -> None:
     assert action.argv == ("firefox",)
     assert seen["model"] == "gemma4:e2b"
     assert seen["format"] == "json"
+    assert seen["think"] is False
     assert provider.last_metrics["eval_count"] == 42
     assert provider.last_metrics["eval_duration"] == 1_500_000_000
     assert provider.last_metrics["load_duration"] == 250_000_000

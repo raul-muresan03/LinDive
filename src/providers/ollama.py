@@ -17,11 +17,15 @@ class OllamaProvider:
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 180.0,
         transport: httpx.BaseTransport | None = None,
+        think: bool = False,
     ) -> None:
         self._model = model
         self._base_url = base_url
         self._timeout = timeout
         self._transport = transport
+        # Thinking is off by default: this provider plans one JSON action,
+        # and reasoning traces only add latency on small local models.
+        self._think = think
         # Raw timing/count fields from the last Ollama response, when present:
         # eval_count, prompt_eval_count, and *_duration values in nanoseconds.
         self.last_metrics: dict[str, Any] = {}
@@ -37,6 +41,7 @@ class OllamaProvider:
             "messages": [{"role": "system", "content": SYSTEM_PROMPT}, user_message],
             "stream": False,
             "format": "json",
+            "think": self._think,
             "options": {"temperature": 0},
         }
         with httpx.Client(
