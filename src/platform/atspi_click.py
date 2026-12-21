@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Click one accessible element by name. Run with /usr/bin/python3.
 
 The uv venv python has no gi/Atspi bindings; the system python does
@@ -37,27 +36,31 @@ def main(argv: list[str]) -> int:
     while stack and seen < 20000:
         node = stack.pop()
         seen += 1
+        children: list[object] = []
         try:
             count = node.get_child_count()
-            for index in range(count):
-                stack.append(node.get_child_at_index(index))
-        except Exception:
-            pass
+            children = [node.get_child_at_index(index) for index in range(count)]
+        except Exception:  # noqa: BLE001 - accessibility nodes can die mid-walk
+            children = []
+        stack.extend(children)
+        name = ""
         try:
             name = node.get_name() or ""
-        except Exception:
-            continue
+        except Exception:  # noqa: BLE001 - accessibility nodes can die mid-walk
+            name = ""
         if target not in _normalize(name):
             continue
+        action_count = 0
         try:
             action_count = node.get_n_actions()
-        except Exception:
-            continue
+        except Exception:  # noqa: BLE001 - accessibility nodes can die mid-walk
+            action_count = 0
         for action_index in range(action_count):
+            action_name = ""
             try:
                 action_name = node.get_action_name(action_index)
-            except Exception:
-                continue
+            except Exception:  # noqa: BLE001 - accessibility nodes can die mid-walk
+                action_name = ""
             if action_name == "click":
                 matches.append((node, action_index, name))
                 break
@@ -75,8 +78,8 @@ def main(argv: list[str]) -> int:
         iface = node.get_component_iface()
         x, y, width, height = iface.get_extents(Atspi.CoordType.SCREEN)
         coords = f"{x},{y},{width}x{height}"
-    except Exception:
-        pass
+    except Exception:  # noqa: BLE001 - extents are decorative; the click matters
+        coords = "?,?"
     if not node.do_action(action_index):
         print(f"click action failed for: {name}", file=sys.stderr)
         return 1
