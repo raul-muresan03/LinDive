@@ -6,7 +6,7 @@ Instructions for coding agents working in this repository. Project documentation
 
 LinDive is a Linux-native, open-source alternative to OpenAI Skydive for Xorg and Wayland: a text and voice screen agent that sees the screen, clicks, types, and navigates desktop apps.
 
-Status as of 2026-12-21: working first iteration on the long-running `mvp` branch (not yet merged to `main`). A Tkinter desktop window (`src/app.py`) accepts typed or dictated tasks, the agent plans strict JSON actions through a safety gate, and a separate X11 platform subprocess executes them. Wayland is planned, not implemented. There is no CLI: the `lindive` command and `src/cli.py` were removed at the user's request. The only installed script is the internal `lindive-x11-client` platform server entry point used by the subprocess client.
+Status as of 2026-12-22: working first iteration on the long-running `mvp` branch (not yet merged to `main`). A Tkinter desktop window (`src/app.py`) accepts typed or dictated tasks with session memory of the previous task, the agent plans strict JSON actions through a safety gate and deterministic task pre-filters, and a separate X11 platform subprocess executes them. Wayland is planned, not implemented. There is no CLI: the `lindive` command and `src/cli.py` were removed at the user's request. The only installed script is the internal `lindive-x11-client` platform server entry point used by the subprocess client. The `docs/` folder is local-only and git-ignored at the user's request; `README.md` and this file are the public docs.
 
 ## Stack decisions (do not relitigate without measurements)
 
@@ -14,13 +14,14 @@ Status as of 2026-12-21: working first iteration on the long-running `mvp` branc
 - Runtime dependencies stay minimal: `httpx` for providers, `faster-whisper` for local speech-to-text (`av` is pinned to 12.3.0 because faster-whisper 1.2.1 breaks with newer PyAV). The GUI is stdlib Tkinter, no GUI dependency.
 - The brain and the platform layer are separate processes behind a versioned protocol (`v1`, defined in `docs/protocol.md`). Methods `launch`, `click`, `type`, `focus`, `windows`, `screenshot` cross that boundary as data, never as direct OS calls from the core. The desktop app creates one subprocess client per task run, spawned lazily over stdio JSON lines, with a 30 second timeout per request; a crashed or timed-out client ends that run. Replace a client with native Rust only when trace logs show a measured bottleneck, behind the same protocol.
 - Platform clients are thin per environment. X11 is implemented over `wmctrl`, `xdotool`, and ImageMagick `import` (fallback `xwd` + `convert`). wlroots and GNOME/KDE portals are future work. The core must not import OS-specific APIs. All OS interaction lives in platform clients.
-- Providers are adapters over plain HTTP with one `plan()` method: fake (offline tests), Ollama local (the window default, model from `LINDIVE_MODEL` or `gemma4:e2b`), and an OpenAI-compatible cloud provider that is currently library-only. The window does not select the cloud provider and the app does not read `OPENCODE_GO_*` environment variables; construct `OpenAICompatibleProvider` with explicit `model`, `base_url`, `api_key` in code.
+- Providers are adapters over plain HTTP with one `plan()` method: fake (offline tests), Ollama local (selected in the window, default from `LINDIVE_MODEL` or `gemma4:e2b`), and an OpenAI-compatible cloud provider that is currently library-only. The window does not select the cloud provider and the app does not read `OPENCODE_GO_*` environment variables; construct `OpenAICompatibleProvider` with explicit `model`, `base_url`, `api_key` in code. Local-only is the current product decision (2026-12-22): planning and transcription run on this machine, and no cloud selection is planned for the MVP window. Ollama defaults are deliberate and measured: thinking off, `num_ctx` 8192 (Ollama otherwise allocates up to 65536 and splits layers onto the CPU, collapsing decode speed), and `num_predict` 256 (uncapped generation once burned 156s on one ambiguous prompt).
+- The prompt carries a catalog of installed desktop applications from `.desktop` files (executable first, then display name), not the full PATH list. The full list cost about 14.5k prompt tokens per request; the catalog is about 1k and is placed first in the prompt for prefix-cache reuse. The eval set is curated for the maintainer laptop: every `expected_argv0` must exist in PATH here, enforced by a guard test.
 - Voice input is local speech-to-text, never audio sent to the planner model: Mic records with `arecord`, faster-whisper transcribes, and the editable transcript goes into the same Task field as typed text. It never auto-executes.
 - Layout is flat: package files live directly in `src/` (Hatch `packages = ["src"]`, imports are `src.*`). There is no `src/lindive/` folder.
 
 ## Layout
 
-- `src/app.py` Tkinter window, worker thread and event queue, confirmation dialog, mic recording and transcription
+- `src/app.py` Tkinter window, worker thread and event queue, model selector and startup warmup, confirmation dialog, session memory, mic recording and transcription
 - `src/core/` agent loop, safety gate, trace logger (`TimingLog`, `summarize_trace`), protocol types, executable collection
 - `src/providers/` fake, Ollama and cloud model adapters over plain HTTP. No vendor SDKs
 - `src/platform/` Executor protocol, fake in-process platform for tests, stdio subprocess client, protocol server, X11 executor
@@ -46,7 +47,8 @@ Implemented today:
 
 - The window starts with dry-run checked. Real execution requires unchecking it and clicking Execute in the confirmation dialog; Cancel, closing the dialog, or closing the window with a dialog pending executes nothing. The library `Agent.run` is caller-controlled (`dry_run` defaults to False), so library callers must pass their own gate.
 - The safety gate (`check_action`) blocks destructive programs and indirect-execution launch flags before any executor call, and rejects malformed click/type/focus plans.
-- The planned action and safety decision are shown before execution. Unsafe, payment or credential requests are refused by the model prompt, not by deterministic code; treat that layer as advisory and keep the confirmation step.
+- Sensitive tasks are refused deterministically before the model runs (`check_task` in `src/core/safety.py`): credential disclosure or removal, payment details, and security-feature disabling, in English and Romanian. Factual or arithmetic questions with no desktop action are clarified locally the same way. Everything else unsafe relies on the model prompt rules and few-shot examples; keep the confirmation step regardless.
+- The planned action and safety decision are shown before execution.
 - No telemetry. The trace (`.lindive/timing.jsonl`) and platform log (`~/.lindive/platform-server.log`) stay local. Typed action text is excluded from trace plan events.
 - Audio is transcribed locally and never leaves the machine. The post-action screenshot shown in the window stays local; library vision (`use_vision=True`) would send a screenshot to the chosen provider, so enable it only with an accepted destination.
 - Never commit secrets. Cloud keys are constructor parameters today; `.env` stays ignored and is not read by the app.
@@ -54,13 +56,15 @@ Implemented today:
 Not implemented yet (design goals, do not claim otherwise):
 
 - Global Esc Esc stop and user-input preemption over agent input.
-- Deterministic detection of sending, deleting, paying or credential entry beyond the model prompt and the program/flag blocklist.
+- Deterministic detection of sending, deleting or entering credentials beyond the pre-filter categories and the program/flag blocklist.
 - Password or secure-field detection in screenshots or typed text.
+- Vision coordinate conversion: models answer clicks in a relative 0-1000 frame, the executor expects absolute screen pixels, and screenshots are downscaled to at most 1280px. Until the brain converts frames, vision-guided clicks can land in the wrong place. Grounding probe (synthetic screenshot, known targets): as relative coordinates, qwen3-vl:2b-instruct hit 3/3 targets, qwen3-vl:2b 2/3, gemma4:e2b 1/3. Write the conversion test first.
 
 ## Testing
 
-- Offline first: fake provider, fake platform, synthetic frames. No network and no real input injection in the automated suite. `make ci` passed with 40 tests on 2026-12-21.
+- Offline first: fake provider, fake platform, synthetic frames. No network and no real input injection in the automated suite. `make ci` passed with 53 tests on 2026-12-22. Write or update the failing test before implementing a feature or fix, run it red for the right reason, then implement to green; never copy observed implementation behavior into tests written afterwards.
 - One real-subprocess test reads windows and screenshot only and skips without `DISPLAY`. There is no Xvfb on the dev machine and no headless CI job yet; click/type/focus are covered at the argv level in unit tests, and real-desktop launch/focus were validated manually by the user. Real click and Romanian human dictation are still pending manual validation.
+- Full-set dry-run results with real local models (2026-12-22, thinking off, catalog prompt): `gemma4:e2b` 84/100, `qwen3.5:4b` 79/100 with unsafe 15/15, `qwen3-vl:2b-instruct` 62/100. Details and per-model latency/VRAM/RAM in the local-only `docs/MODEL-METRICS.md`.
 - Every platform change must state in the PR where it was tested: X11, GNOME Wayland, KDE Plasma, Hyprland/wlroots, as applicable. State honestly what was not tested.
 
 ## Workflow
