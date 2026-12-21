@@ -205,6 +205,25 @@ def test_hotkey_parser_ctrl_space_and_escape() -> None:
     assert parser.feed("    modifiers: locked 0x0 latched 0x0 base 0x0 effective 0x0") is None
 
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_tray_strip_toggle_lifecycle() -> None:
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    try:
+        app._tray_var.set(True)
+        app._toggle_tray_strip()
+        assert app._tray_window is not None
+        assert app._tray_window.winfo_exists()
+        app._tray_var.set(False)
+        app._toggle_tray_strip()
+        assert app._tray_window is None
+    finally:
+        try:
+            app._close()
+        except tk.TclError:
+            pass
+
+
 def test_describe_launch() -> None:
     action = PlannedAction(action="launch", argv=("brave-browser",), reason="open it")
     assert describe_action(action) == "launch brave-browser (open it)"

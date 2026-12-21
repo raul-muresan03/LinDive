@@ -447,6 +447,8 @@ class LinDiveApp:
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
         self._speak = tk.BooleanVar(value=False)
+        self._tray_var = tk.BooleanVar(value=False)
+        self._tray_window: tk.Toplevel | None = None
         default_model = os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
         self._model_var = tk.StringVar(value=default_model)
         model_values = (default_model, *(m for m in MODEL_OPTIONS if m != default_model))
@@ -480,6 +482,12 @@ class LinDiveApp:
         tk.Checkbutton(controls, text="Speak replies", variable=self._speak).pack(
             side="left", padx=12
         )
+        tk.Checkbutton(
+            controls,
+            text="Tray strip",
+            variable=self._tray_var,
+            command=self._toggle_tray_strip,
+        ).pack(side="left", padx=12)
         self._run_button = tk.Button(controls, text="Run", command=self._start_run)
         self._run_button.pack(side="right")
 
@@ -738,7 +746,44 @@ class LinDiveApp:
             self._timing.record("cancel_requested", {})
             self._append_log("Cancel requested: platform session closed.")
 
+    def _toggle_tray_strip(self) -> None:
+        """Show or hide the always-on-top tray strip in the screen corner."""
+        if not self._tray_var.get():
+            if self._tray_window is not None:
+                self._tray_window.destroy()
+                self._tray_window = None
+            return
+        if self._tray_window is not None and self._tray_window.winfo_exists():
+            return
+        strip = tk.Toplevel(self._root)
+        strip.overrideredirect(True)
+        try:
+            strip.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        width, height = 190, 44
+        x = self._root.winfo_screenwidth() - width - 12
+        y = self._root.winfo_screenheight() - height - 12
+        strip.geometry(f"{width}x{height}+{x}+{y}")
+        tk.Label(strip, text="LinDive").pack(side="left", padx=6)
+        tk.Button(strip, text="Show", command=self._show_main).pack(side="left", padx=2)
+        tk.Button(strip, text="Hide", command=self._root.iconify).pack(side="left", padx=2)
+        tk.Button(strip, text="Quit", command=self._close).pack(side="left", padx=2)
+        self._tray_window = strip
+
+    def _show_main(self) -> None:
+        """Bring the main window back from iconified state."""
+        self._root.deiconify()
+        self._root.lift()
+        self._root.focus_force()
+
     def _close(self) -> None:
+        if self._tray_window is not None:
+            try:
+                self._tray_window.destroy()
+            except tk.TclError:
+                pass
+            self._tray_window = None
         if self._hotkey_proc is not None:
             self._hotkey_proc.terminate()
             self._hotkey_proc = None
