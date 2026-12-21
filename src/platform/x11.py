@@ -41,6 +41,15 @@ def _normalize(value: str) -> str:
     return "".join(char for char in value.lower() if char.isalnum())
 
 
+def _candidate_variants(candidate: str) -> list[str]:
+    """Normalized name variants for matching: basename, minus a -stable suffix."""
+    base = Path(candidate).name
+    variants = [base]
+    if base.endswith("-stable"):
+        variants.append(base[: -len("-stable")])
+    return [variant for variant in (_normalize(item) for item in variants) if variant]
+
+
 class X11Platform:
     """Executes actions on an X11 session using system tools, never a shell."""
 
@@ -56,24 +65,34 @@ class X11Platform:
         return result.stdout
 
     def _window_entries(self) -> list[tuple[str, str]]:
-        output = self._run_checked(["wmctrl", "-x", "-l"])
-        entries: list[tuple[str, str]] = []
-        for line in output.splitlines():
-            parts = line.split(None, 4)
-            if len(parts) == 5:
-                entries.append((parts[2], parts[4]))
-        return entries
+        # wmctrl can fail with BadWindow when a window closes mid-listing;
+        # one retry rides out that race.
+        last_error: RuntimeError | None = None
+        for _attempt in range(2):
+            try:
+                output = self._run_checked(["wmctrl", "-x", "-l"])
+            except RuntimeError as exc:
+                last_error = exc
+                continue
+            entries: list[tuple[str, str]] = []
+            for line in output.splitlines():
+                parts = line.split(None, 4)
+                if len(parts) == 5:
+                    entries.append((parts[2], parts[4]))
+            return entries
+        assert last_error is not None
+        raise last_error
 
     def _find_window(self, candidate: str) -> str | None:
-        normalized = _normalize(candidate)
-        if not normalized:
+        variants = _candidate_variants(candidate)
+        if not variants:
             return None
         entries = self._window_entries()
         for _wm_class, title in entries:
-            if normalized in _normalize(title):
+            if any(variant in _normalize(title) for variant in variants):
                 return title
         for wm_class, title in entries:
-            if normalized in _normalize(wm_class):
+            if any(variant in _normalize(wm_class) for variant in variants):
                 return title
         return None
 

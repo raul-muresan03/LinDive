@@ -1,6 +1,7 @@
 """In-memory platform for offline tests. Records calls, touches nothing."""
 
 from collections.abc import Sequence
+from pathlib import Path
 
 
 def _normalize(value: str) -> str:
@@ -23,11 +24,15 @@ class FakePlatform:
         self._screen_size = screen_size
 
     def _find_window(self, candidate: str) -> str | None:
-        normalized = _normalize(candidate)
-        if not normalized:
+        base = Path(candidate).name
+        variants = [base]
+        if base.endswith("-stable"):
+            variants.append(base[: -len("-stable")])
+        normalized_variants = [_normalize(variant) for variant in variants]
+        if not any(normalized_variants):
             return None
         for title in self._windows:
-            if normalized in _normalize(title):
+            if any(variant in _normalize(title) for variant in normalized_variants if variant):
                 return title
         return None
 

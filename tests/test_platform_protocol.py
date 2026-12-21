@@ -164,6 +164,33 @@ def test_screenshot_monitor_uses_xrandr_geometry(monkeypatch: pytest.MonkeyPatch
     ]
 
 
+def test_find_window_matches_absolute_stable_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    monkeypatch.setattr(
+        platform,
+        "_window_entries",
+        lambda: [("brave-browser.Brave-browser", "Usage | OpenCode Console - Brave")],
+    )
+    assert (
+        platform._find_window("/usr/bin/brave-browser-stable") == "Usage | OpenCode Console - Brave"
+    )
+
+
+def test_window_entries_retries_after_badwindow(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    attempts: list[int] = []
+
+    def flaky(args: list[str], timeout: float = 15.0) -> str:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("BadWindow")
+        return "0x1 0 brave.Brave host Some Title\n"
+
+    monkeypatch.setattr(platform, "_run_checked", flaky)
+    assert platform._window_entries() == [("brave.Brave", "Some Title")]
+    assert len(attempts) == 2
+
+
 def test_find_window_matches_reverse_dns_class(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = X11Platform()
     monkeypatch.setattr(platform, "_window_entries", lambda: [("org.gnome.Nautilus", "Home")])
