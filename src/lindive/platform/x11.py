@@ -97,7 +97,7 @@ class X11Platform:
 
     def click(self, x: int, y: int) -> str:
         """Click at pixel coordinates with xdotool."""
-        self._run_checked(["xdotool", "click", str(x), str(y)])
+        self._run_checked(["xdotool", "mousemove", str(x), str(y), "click", "1"])
         return f"clicked {x},{y}"
 
     def type_text(self, text: str) -> str:

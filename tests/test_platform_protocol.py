@@ -9,6 +9,7 @@ import pytest
 from lindive.platform.fake import FakePlatform
 from lindive.platform.server import serve
 from lindive.platform.subprocess_client import SubprocessPlatformClient
+from lindive.platform.x11 import X11Platform
 
 
 def test_serve_roundtrip_with_fake_platform() -> None:
@@ -36,6 +37,23 @@ def test_serve_roundtrip_with_fake_platform() -> None:
     # Focus-or-launch on the fake platform: second launch focuses instead.
     assert lines[4]["ok"] is True
     assert lines[4]["result"].startswith("focused existing window")
+
+
+def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[list[str]] = []
+
+    class Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(args: list[str], **kwargs: object) -> Result:
+        captured.append(args)
+        return Result()
+
+    monkeypatch.setattr("lindive.platform.x11.subprocess.run", fake_run)
+    assert X11Platform().click(100, 200) == "clicked 100,200"
+    assert captured == [["xdotool", "mousemove", "100", "200", "click", "1"]]
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs an X11 display")
