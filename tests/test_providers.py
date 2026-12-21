@@ -39,6 +39,19 @@ def test_ollama_payload_and_parse() -> None:
     assert provider.last_metrics["load_duration"] == 250_000_000
 
 
+def test_ollama_falls_back_to_thinking_field_when_content_empty() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"message": {"content": "", "thinking": ACTION_JSON}},
+        )
+
+    provider = OllamaProvider(model="qwen3-vl:2b", transport=httpx.MockTransport(handler))
+    action = provider.plan(PlanRequest(prompt="Open Brave", executables=("brave-browser",)))
+    assert action.action == "launch"
+    assert action.argv == ("brave-browser",)
+
+
 def test_cloud_vision_payload_and_parse() -> None:
     seen: dict[str, object] = {}
 

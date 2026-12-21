@@ -64,7 +64,10 @@ class OllamaProvider:
             for key in metric_keys
             if isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool)
         }
-        content = data["message"]["content"]
+        message = data["message"]
+        # Some Ollama templates (qwen3-vl) put the final JSON in `thinking`
+        # and leave `content` empty when think=false. Fall back to it.
+        content = message.get("content") or message.get("thinking") or ""
         if not isinstance(content, str):
             raise TypeError("Ollama response content is not a string")
         return parse_model_output(content)
