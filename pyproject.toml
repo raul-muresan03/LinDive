@@ -7,7 +7,7 @@ name = "lindive"
 version = "0.1.0"
 description = "Linux-native voice and text screen agent for Xorg and Wayland"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }
 dependencies = [
     "faster-whisper>=1.2.1",
