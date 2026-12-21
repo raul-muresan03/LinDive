@@ -35,7 +35,7 @@ class PlatformExecutor(Protocol):
         """List open window titles."""
         ...
 
-    def screenshot_b64(self) -> str | None:
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
         """Return a base64 PNG screenshot, or None when unavailable."""
         ...
 
@@ -73,8 +73,11 @@ _TOOLS: list[dict[str, object]] = [
     },
     {
         "name": "screenshot",
-        "description": "Capture a PNG screenshot of the whole screen.",
-        "inputSchema": _schema({}, []),
+        "description": "Capture a PNG screenshot of the active window, or of a monitor index if given.",
+        "inputSchema": _schema(
+            {"monitor": {"type": "integer", "description": "Optional 0-based monitor index."}},
+            [],
+        ),
     },
     {
         "name": "launch",
@@ -179,7 +182,10 @@ def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> d
         if name == "windows":
             return _text_result("\n".join(executor.windows()))
         if name == "screenshot":
-            data = executor.screenshot_b64()
+            monitor = arguments.get("monitor")
+            if monitor is not None and not _is_int(monitor):
+                return _error_result("screenshot monitor must be an integer")
+            data = executor.screenshot_b64(monitor)
             if data is None:
                 return _text_result("no screenshot available")
             return {"content": [{"type": "image", "data": data, "mimeType": "image/png"}]}

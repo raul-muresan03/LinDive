@@ -72,6 +72,11 @@ def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object
     if method == "windows":
         return list(executor.windows())
     if method == "screenshot":
+        if "monitor" in params:
+            monitor = _int_param(params, "monitor")
+            if monitor < 0:
+                raise _InvalidRequest("monitor must be >= 0")
+            return executor.screenshot_b64(monitor)
         return executor.screenshot_b64()
     if method == "screen_size":
         width, height = executor.screen_size()

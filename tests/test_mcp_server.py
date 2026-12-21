@@ -34,8 +34,8 @@ class StubExecutor:
         self.calls.append(("windows", ()))
         return ("Terminal", "Browser")
 
-    def screenshot_b64(self) -> str | None:
-        self.calls.append(("screenshot_b64", ()))
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
+        self.calls.append(("screenshot_b64", (monitor,)))
         return self.screenshot
 
     def screen_size(self) -> tuple[int, int]:
@@ -138,7 +138,7 @@ def test_screenshot_returns_image_content() -> None:
 
     content = responses[0]["result"]["content"][0]
     assert content == {"type": "image", "data": "QUJD", "mimeType": "image/png"}
-    assert executor.calls == [("screenshot_b64", ())]
+    assert executor.calls == [("screenshot_b64", (None,))]
 
 
 def test_screenshot_none_returns_text() -> None:

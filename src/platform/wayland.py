@@ -183,8 +183,12 @@ class WaylandPlatform:
         _collect_window_names(tree, names)
         return tuple(names)
 
-    def screenshot_b64(self) -> str | None:
-        """Capture the screen as PNG with grim; cache its IHDR size."""
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
+        """Capture the screen as PNG with grim; cache its IHDR size.
+
+        The monitor argument is accepted for protocol compatibility;
+        grim captures the whole output set, so it is not applied yet.
+        """
         try:
             result = subprocess.run(["grim", "-"], capture_output=True, timeout=30, check=False)
         except (OSError, subprocess.TimeoutExpired):

@@ -86,7 +86,7 @@ class FakePlatform:
         """Return the recorded window titles."""
         return tuple(self._windows)
 
-    def screenshot_b64(self) -> str | None:
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
         """Return the configured fake screenshot, if any."""
         return self._image_b64
 

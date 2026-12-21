@@ -124,9 +124,10 @@ class SubprocessPlatformClient:
             raise PlatformClientError("windows result is not a list of strings")
         return tuple(result)
 
-    def screenshot_b64(self) -> str | None:
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
         """Request a screenshot from the platform process."""
-        result = self._request("screenshot", {})
+        params: dict[str, Any] = {} if monitor is None else {"monitor": monitor}
+        result = self._request("screenshot", params)
         if result is not None and not isinstance(result, str):
             self._mark_broken()
             raise PlatformClientError("screenshot result is not a string or null")

@@ -53,8 +53,12 @@ class Executor(Protocol):
         """List open window titles."""
         ...
 
-    def screenshot_b64(self) -> str | None:
-        """Return a base64 PNG screenshot, or None when unavailable."""
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
+        """Return a base64 PNG screenshot, or None when unavailable.
+
+        ``monitor`` optionally selects a display index (0-based) instead
+        of the active window.
+        """
         ...
 
     def screen_size(self) -> tuple[int, int]:

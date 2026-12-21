@@ -1,6 +1,7 @@
 """X11 platform client: launches, xdotool input, wmctrl windows, screenshots."""
 
 import base64
+import re
 import shutil
 import subprocess
 import time
@@ -195,12 +196,42 @@ class X11Platform:
             return None
         return output if output.isdigit() else None
 
-    def screenshot_b64(self) -> str | None:
-        """Capture the active window (fallback: root) as PNG, downscaled."""
-        active = self._active_window_id()
+    def _monitors(self) -> list[tuple[int, int, int, int]]:
+        """Connected outputs from xrandr as (width, height, x, y), in order."""
+        output = self._run_checked(["xrandr", "--current"])
+        monitors: list[tuple[int, int, int, int]] = []
+        for line in output.splitlines():
+            if " connected" not in line:
+                continue
+            match = re.search(r"(\d+)x(\d+)\+(\d+)\+(\d+)", line)
+            if match:
+                monitors.append(tuple(int(part) for part in match.groups()))  # type: ignore[arg-type]
+        return monitors
+
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
+        """Capture the active window or a monitor index as PNG, downscaled."""
+        import_args: list[str]
+        if monitor is not None:
+            monitors = self._monitors()
+            if not 0 <= monitor < len(monitors):
+                raise RuntimeError(f"monitor {monitor} not found ({len(monitors)} available)")
+            width, height, offset_x, offset_y = monitors[monitor]
+            import_args = [
+                "import",
+                "-window",
+                "root",
+                "-crop",
+                f"{width}x{height}+{offset_x}+{offset_y}",
+                "+repage",
+                "png:-",
+            ]
+            active = None
+        else:
+            active = self._active_window_id()
+            import_args = ["import", "-window", active or "root", "png:-"]
         try:
             result = subprocess.run(
-                ["import", "-window", active or "root", "png:-"],
+                import_args,
                 capture_output=True,
                 timeout=30,
                 check=False,

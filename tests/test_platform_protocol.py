@@ -134,6 +134,36 @@ def test_screenshot_captures_active_window(monkeypatch: pytest.MonkeyPatch) -> N
     assert import_calls == [["import", "-window", "4242", "png:-"]]
 
 
+def test_screenshot_monitor_uses_xrandr_geometry(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    class Result:
+        def __init__(self, stdout: object) -> None:
+            self.returncode = 0
+            self.stdout = stdout
+            self.stderr = ""
+
+    def fake_run(args: list[str], **kwargs: object) -> Result:
+        calls.append(args)
+        if args[:2] == ["xrandr", "--current"]:
+            return Result(
+                "eDP-1 connected primary 1920x1080+0+0\nHDMI-1 connected 2560x1440+1920+0\n"
+            )
+        if args[0] == "import":
+            return Result(b"\x89PNGbig")
+        if args[0] == "convert":
+            return Result(b"\x89PNGsmall")
+        raise AssertionError(f"unexpected args {args}")
+
+    monkeypatch.setattr("src.platform.x11.subprocess.run", fake_run)
+    shot = X11Platform().screenshot_b64(monitor=1)
+    assert shot
+    import_calls = [call for call in calls if call[0] == "import"]
+    assert import_calls == [
+        ["import", "-window", "root", "-crop", "2560x1440+1920+0", "+repage", "png:-"]
+    ]
+
+
 def test_find_window_matches_reverse_dns_class(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = X11Platform()
     monkeypatch.setattr(platform, "_window_entries", lambda: [("org.gnome.Nautilus", "Home")])
