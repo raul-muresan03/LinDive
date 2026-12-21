@@ -3,7 +3,7 @@
 Type=Application
 Name=LinDive
 Comment=Local voice and text screen agent for Linux
-Exec=sh -c "cd $HOME/LinDive && exec uv run python -m src.app"
+Exec=sh -c "cd \$HOME/LinDive && exec uv run python -m src.app"
 Icon=lindive
 Terminal=false
 Categories=Utility;
