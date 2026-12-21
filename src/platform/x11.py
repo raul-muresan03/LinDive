@@ -182,19 +182,28 @@ class X11Platform:
         self._screen_size_cache = (int(parts[0]), int(parts[1]))
         return self._screen_size_cache
 
+    def _active_window_id(self) -> str | None:
+        try:
+            output = self._run_checked(["xdotool", "getactivewindow"]).strip()
+        except RuntimeError:
+            return None
+        return output if output.isdigit() else None
+
     def screenshot_b64(self) -> str | None:
-        """Capture the root window as PNG (ImageMagick import, xwd fallback)."""
+        """Capture the active window (fallback: root) as PNG, downscaled."""
+        active = self._active_window_id()
         try:
             result = subprocess.run(
-                ["import", "-window", "root", "png:-"],
+                ["import", "-window", active or "root", "png:-"],
                 capture_output=True,
                 timeout=30,
                 check=False,
             )
             if result.returncode == 0 and result.stdout.startswith(b"\x89PNG"):
                 return base64.b64encode(_downscale_png(result.stdout)).decode("ascii")
+            xwd_args = ["xwd", "-silent"] + (["-id", active] if active else ["-root"])
             xwd = subprocess.run(
-                ["xwd", "-root", "-silent"],
+                xwd_args,
                 capture_output=True,
                 timeout=30,
                 check=False,

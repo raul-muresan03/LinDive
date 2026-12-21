@@ -90,6 +90,32 @@ def test_downscale_png_fallback_on_convert_failure(monkeypatch: pytest.MonkeyPat
     assert _downscale_png(b"\x89PNGbig") == b"\x89PNGbig"
 
 
+def test_screenshot_captures_active_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    class Result:
+        def __init__(self, stdout: object) -> None:
+            self.returncode = 0
+            self.stdout = stdout
+            self.stderr = ""
+
+    def fake_run(args: list[str], **kwargs: object) -> Result:
+        calls.append(args)
+        if args[:2] == ["xdotool", "getactivewindow"]:
+            return Result("4242\n")
+        if args[0] == "import":
+            return Result(b"\x89PNGbig")
+        if args[0] == "convert":
+            return Result(b"\x89PNGsmall")
+        raise AssertionError(f"unexpected args {args}")
+
+    monkeypatch.setattr("src.platform.x11.subprocess.run", fake_run)
+    shot = X11Platform().screenshot_b64()
+    assert shot
+    import_calls = [call for call in calls if call[0] == "import"]
+    assert import_calls == [["import", "-window", "4242", "png:-"]]
+
+
 def test_find_window_matches_reverse_dns_class(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = X11Platform()
     monkeypatch.setattr(platform, "_window_entries", lambda: [("org.gnome.Nautilus", "Home")])
