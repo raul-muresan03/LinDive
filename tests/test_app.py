@@ -16,10 +16,12 @@ from src.app import (
     _InstantProvider,
     _marker_box,
     _needs_vision,
-    instant_action,
     describe_action,
+    doctor_lines,
+    instant_action,
     make_confirm,
     run_task,
+    speak,
     transcribe,
     voice_worker,
     warmup_model,
@@ -61,6 +63,51 @@ def test_second_run_is_ignored_while_first_runs() -> None:
             pass
 
 
+def test_doctor_lines_report_tools_and_ollama(monkeypatch: object) -> None:
+    import io
+    import json
+
+    class FakeResponse:
+        def __enter__(self) -> io.BytesIO:
+            return io.BytesIO(json.dumps({"models": [{}, {}]}).encode())
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "src.app.shutil.which",
+        lambda tool: "/usr/bin/wmctrl" if tool == "wmctrl" else None,
+    )
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "src.app.urllib.request.urlopen", lambda *args, **kwargs: FakeResponse()
+    )
+    lines = doctor_lines()
+    joined = "\n".join(lines)
+    assert "wmctrl: /usr/bin/wmctrl" in joined
+    assert "xdotool: MISSING" in joined
+    assert "Ollama: reachable (2 models)" in joined
+
+
+def test_speak_uses_espeak_when_present(monkeypatch: object) -> None:
+    calls: list[list[str]] = []
+
+    class FakePopen:
+        def __init__(self, args: list[str], **kwargs: object) -> None:
+            calls.append(args)
+
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "src.app.shutil.which", lambda tool: "/usr/bin/espeak-ng" if tool == "espeak-ng" else None
+    )
+    monkeypatch.setattr("src.app.subprocess.Popen", FakePopen)  # type: ignore[attr-defined]
+    assert speak("Open Brave: done") is True
+    assert calls == [["/usr/bin/espeak-ng", "Open Brave: done"]]
+
+
+def test_speak_without_espeak_returns_false(monkeypatch: object) -> None:
+    monkeypatch.setattr("src.app.shutil.which", lambda tool: None)  # type: ignore[attr-defined]
+    assert speak("hello") is False
+
+
 def test_warmup_model_reports_ready() -> None:
     events: queue.Queue[tuple[str, object]] = queue.Queue()
     warmup_model(
@@ -68,10 +115,10 @@ def test_warmup_model_reports_ready() -> None:
         events,  # type: ignore[arg-type]
         provider_factory=lambda model: FakeProvider(),  # type: ignore[arg-type]
     )
-    kind, payload = events.get(timeout=5)
-    assert kind == "log"
-    assert "Model ready: test-model" in str(payload)
-    assert "planned launch" in str(payload)
+    logs = [str(payload) for kind, payload in _drain(events) if kind == "log"]
+    assert any("Doctor: wmctrl:" in line for line in logs)
+    assert any("Model ready: test-model" in line for line in logs)
+    assert any("planned launch" in line for line in logs)
 
 
 _CATALOG = (

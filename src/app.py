@@ -1,15 +1,18 @@
 """Tkinter desktop shell for LinDive. Run with: uv run python -m src.app"""
 
 import base64
+import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
 import time
 import tkinter as tk
 import unicodedata
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from tkinter import ttk
@@ -84,6 +87,44 @@ def make_confirm(events: queue.Queue[Event]) -> Callable[[PlannedAction], bool]:
 def _normalize_text(text: str) -> str:
     """Lowercase ASCII form, accents stripped, for keyword matching."""
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def doctor_lines() -> list[str]:
+    """Report prerequisite presence with the exact fix for each absence."""
+    lines: list[str] = []
+    display = os.environ.get("DISPLAY")
+    lines.append(
+        f"DISPLAY: {display}" if display else "DISPLAY: MISSING (an X11 session is required)"
+    )
+    for tool, package in (
+        ("wmctrl", "wmctrl"),
+        ("xdotool", "xdotool"),
+        ("arecord", "alsa-utils"),
+        ("convert", "imagemagick"),
+    ):
+        found = shutil.which(tool)
+        lines.append(f"{tool}: {found or f'MISSING (sudo nala install {package})'}")
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    lines.append(f"espeak-ng: {espeak or 'optional, missing (spoken replies unavailable)'}")
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as response:
+            models = json.load(response).get("models", [])
+        lines.append(f"Ollama: reachable ({len(models)} models)")
+    except Exception:  # noqa: BLE001 - doctor reports, never raises
+        lines.append("Ollama: unreachable (start Ollama, or tick Fake provider for offline tests)")
+    return lines
+
+
+def speak(text: str) -> bool:
+    """Speak text with the local espeak-ng binary. False when unavailable."""
+    executable = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not executable or not text.strip():
+        return False
+    try:
+        subprocess.Popen([executable, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return True
 
 
 def _needs_vision(task: str) -> bool:
@@ -329,6 +370,8 @@ def warmup_model(
     provider_factory: Callable[..., Provider] = OllamaProvider,
 ) -> None:
     """Load the selected model in the background so the first task is fast."""
+    for line in doctor_lines():
+        events.put(("log", f"Doctor: {line}"))
     start = time.perf_counter()
     try:
         provider = provider_factory(model=model)
@@ -359,6 +402,7 @@ class LinDiveApp:
 
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
+        self._speak = tk.BooleanVar(value=False)
         default_model = os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
         self._model_var = tk.StringVar(value=default_model)
         model_values = (default_model, *(m for m in MODEL_OPTIONS if m != default_model))
@@ -387,6 +431,9 @@ class LinDiveApp:
         ).pack(side="left")
         self._mic_button = tk.Button(controls, text="Mic", command=self._toggle_mic)
         self._mic_button.pack(side="left", padx=12)
+        tk.Checkbutton(controls, text="Speak replies", variable=self._speak).pack(
+            side="left", padx=12
+        )
         self._run_button = tk.Button(controls, text="Run", command=self._start_run)
         self._run_button.pack(side="right")
 
@@ -497,6 +544,12 @@ class LinDiveApp:
                 f"Last action: {payload['action']} -> {payload['status']}"
             )
             self._timing.record("session_memory_set", {"chars": len(self._last_context)})
+            if self._speak.get():
+                threading.Thread(
+                    target=speak,
+                    args=(f"{payload['task']}: {payload['status']}",),
+                    daemon=True,
+                ).start()
         elif kind == "confirm":
             self._ask_confirm(payload)
         elif kind == "transcript":
