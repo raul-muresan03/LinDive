@@ -117,6 +117,52 @@ def test_launch_focuses_existing_window(tmp_path: Path) -> None:
     assert result.observation == "brave-browser window"
 
 
+class _FlakyClickExecutor:
+    """Click fails once, then focus succeeds; screenshot is always present."""
+
+    def __init__(self) -> None:
+        self._clicks = 0
+
+    def launch(self, argv: tuple[str, ...]) -> str:
+        return "launched"
+
+    def click(self, x: int, y: int) -> str:
+        self._clicks += 1
+        if self._clicks == 1:
+            raise RuntimeError("missed")
+        return "clicked"
+
+    def type_text(self, text: str) -> str:
+        return "typed"
+
+    def focus(self, query: str) -> str:
+        return "focused"
+
+    def windows(self) -> tuple[str, ...]:
+        return ()
+
+    def screenshot_b64(self) -> str | None:
+        return "QUJD"
+
+
+def test_vision_screenshot_is_taken_every_step(tmp_path: Path) -> None:
+    stub = StubProvider(
+        [
+            PlannedAction(action="click", x=10, y=20),
+            PlannedAction(action="focus", query="Brave"),
+        ]
+    )
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        _FlakyClickExecutor(),  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    result = agent.run("Click Brave", confirm=lambda action: True, use_vision=True)
+    assert result.status == "done"
+    assert result.steps == 2
+    assert [request.image_b64 for request in stub.requests] == ["QUJD", "QUJD"]
+
+
 def test_failed_focus_replans_until_launch(tmp_path: Path) -> None:
     stub = StubProvider(
         [

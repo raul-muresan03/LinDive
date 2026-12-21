@@ -8,6 +8,32 @@ from pathlib import Path
 
 _LAUNCH_POLL_SECONDS = 5.0
 _LAUNCH_POLL_INTERVAL = 0.25
+_MAX_SCREENSHOT_DIMENSION = 1280
+
+
+def _downscale_png(data: bytes) -> bytes:
+    """Downscale a PNG to at most 1280px per side when convert is available."""
+    if not data.startswith(b"\x89PNG"):
+        return data
+    try:
+        result = subprocess.run(
+            [
+                "convert",
+                "png:-",
+                "-resize",
+                f"{_MAX_SCREENSHOT_DIMENSION}x{_MAX_SCREENSHOT_DIMENSION}>",
+                "png:-",
+            ],
+            input=data,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return data
+    if result.returncode == 0 and result.stdout.startswith(b"\x89PNG"):
+        return result.stdout
+    return data
 
 
 def _normalize(value: str) -> str:
@@ -138,7 +164,7 @@ class X11Platform:
                 check=False,
             )
             if result.returncode == 0 and result.stdout.startswith(b"\x89PNG"):
-                return base64.b64encode(result.stdout).decode("ascii")
+                return base64.b64encode(_downscale_png(result.stdout)).decode("ascii")
             xwd = subprocess.run(
                 ["xwd", "-root", "-silent"],
                 capture_output=True,
@@ -154,7 +180,7 @@ class X11Platform:
                     check=False,
                 )
                 if converted.returncode == 0 and converted.stdout.startswith(b"\x89PNG"):
-                    return base64.b64encode(converted.stdout).decode("ascii")
+                    return base64.b64encode(_downscale_png(converted.stdout)).decode("ascii")
         except (OSError, subprocess.TimeoutExpired):
             return None
         return None

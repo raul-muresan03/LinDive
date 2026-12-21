@@ -158,7 +158,7 @@ class Agent:
     ) -> AgentResult:
         for step in range(1, self._max_steps + 1):
             image_b64: str | None = None
-            if use_vision and step == 1:
+            if use_vision:
                 image_b64 = self._safe_screenshot()
 
             request = PlanRequest(

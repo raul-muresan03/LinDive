@@ -9,7 +9,7 @@ import pytest
 from src.platform.fake import FakePlatform
 from src.platform.server import serve
 from src.platform.subprocess_client import SubprocessPlatformClient
-from src.platform.x11 import X11Platform
+from src.platform.x11 import X11Platform, _downscale_png
 
 
 def test_serve_roundtrip_with_fake_platform() -> None:
@@ -54,6 +54,31 @@ def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("src.platform.x11.subprocess.run", fake_run)
     assert X11Platform().click(100, 200) == "clicked 100,200"
     assert captured == [["xdotool", "mousemove", "100", "200", "click", "1"]]
+
+
+def test_downscale_png_uses_convert(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[list[str]] = []
+
+    class Result:
+        returncode = 0
+        stdout = b"\x89PNGsmall"
+
+    def fake_run(args: list[str], **kwargs: object) -> Result:
+        captured.append(args)
+        return Result()
+
+    monkeypatch.setattr("src.platform.x11.subprocess.run", fake_run)
+    assert _downscale_png(b"\x89PNGbig") == b"\x89PNGsmall"
+    assert captured == [["convert", "png:-", "-resize", "1280x1280>", "png:-"]]
+
+
+def test_downscale_png_fallback_on_convert_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Result:
+        returncode = 1
+        stdout = b""
+
+    monkeypatch.setattr("src.platform.x11.subprocess.run", lambda *args, **kwargs: Result())
+    assert _downscale_png(b"\x89PNGbig") == b"\x89PNGbig"
 
 
 def test_find_window_matches_reverse_dns_class(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import tkinter as tk
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,14 @@ def make_confirm(events: queue.Queue[Event]) -> Callable[[PlannedAction], bool]:
     return confirm
 
 
+def _needs_vision(task: str) -> bool:
+    """Click-like tasks get a screenshot; plain launches do not need one."""
+    normalized = (
+        unicodedata.normalize("NFKD", task).encode("ascii", "ignore").decode("ascii").lower()
+    )
+    return any(word in normalized for word in ("click", "tap", "button", "apasa", "buton"))
+
+
 def run_task(
     task: str,
     *,
@@ -67,6 +76,7 @@ def run_task(
     fake_image_b64: str | None = None,
     timing: TimingLog | None = None,
     history: str = "",
+    use_vision: bool | None = None,
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue."""
     provider: Provider
@@ -92,6 +102,7 @@ def run_task(
             dry_run=dry_run,
             confirm=make_confirm(events),
             observation=history,
+            use_vision=_needs_vision(task) if use_vision is None else use_vision,
         )
         if result.action is not None:
             events.put(("log", f"Plan [{result.status}]: {describe_action(result.action)}"))

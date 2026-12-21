@@ -11,7 +11,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.app import LinDiveApp, describe_action, make_confirm, run_task, transcribe, voice_worker
+from src.app import (
+    LinDiveApp,
+    _needs_vision,
+    describe_action,
+    make_confirm,
+    run_task,
+    transcribe,
+    voice_worker,
+)
 from src.core.protocol import PlannedAction
 
 
@@ -46,6 +54,13 @@ def test_second_run_is_ignored_while_first_runs() -> None:
             app._close()
         except tk.TclError:
             pass
+
+
+def test_needs_vision_only_for_click_like_tasks() -> None:
+    assert _needs_vision("Click the Save button") is True
+    assert _needs_vision("Apasa butonul OK") is True
+    assert _needs_vision("Open Brave") is False
+    assert _needs_vision("Deschide terminalul") is False
 
 
 def test_describe_launch() -> None:
