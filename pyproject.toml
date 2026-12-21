@@ -20,6 +20,7 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 lindive-x11-client = "src.platform.server:main"
+lindive-mcp = "src.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
