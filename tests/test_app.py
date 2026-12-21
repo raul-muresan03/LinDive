@@ -12,6 +12,9 @@ from types import SimpleNamespace
 import pytest
 
 from src.app import (
+    ACCENT,
+    BG,
+    LOG_BG,
     HotkeyParser,
     LinDiveApp,
     _InstantProvider,
@@ -217,6 +220,22 @@ def test_tray_strip_toggle_lifecycle() -> None:
         app._tray_var.set(False)
         app._toggle_tray_strip()
         assert app._tray_window is None
+    finally:
+        try:
+            app._close()
+        except tk.TclError:
+            pass
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_window_uses_dark_theme_and_status_header() -> None:
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    try:
+        assert root.cget("bg") == BG
+        assert app._log.cget("bg") == LOG_BG
+        assert app._run_button.cget("bg") == ACCENT
+        assert "Loading model" in app._status_label.cget("text")
     finally:
         try:
             app._close()

@@ -32,6 +32,23 @@ from src.providers.ollama import OllamaProvider
 
 Event = tuple[str, Any]
 
+BG = "#101216"
+SURFACE = "#171a20"
+RAISED = "#1d2129"
+BORDER = "#2a2f3a"
+TEXT = "#e8eaed"
+MUTED = "#9aa3b2"
+ACCENT = "#2563eb"
+ACCENT_ACTIVE = "#1d4ed8"
+LOG_BG = "#0b0d10"
+LOG_TEXT = "#d7e0ea"
+OK_TEXT = "#7ee08a"
+ERR_TEXT = "#ff8a80"
+TITLE_FONT = ("Sans", 15, "bold")
+BODY_FONT = ("Sans", 10)
+SMALL_FONT = ("Sans", 9)
+LOG_FONT = ("DejaVu Sans Mono", 10)
+
 
 def describe_action(action: PlannedAction) -> str:
     """One-line human summary of a planned action."""
@@ -423,6 +440,25 @@ def hotkey_listener(proc: subprocess.Popen[str], events: queue.Queue[Event]) -> 
             events.put((kind, None))
 
 
+def _style_button(
+    widget: tk.Button, primary: bool = False, padx: int = 14, pady: int = 5
+) -> tk.Button:
+    """Apply the flat theme to a button; primary is the one accent action."""
+    widget.configure(
+        bg=ACCENT if primary else RAISED,
+        fg="white" if primary else TEXT,
+        activebackground=ACCENT_ACTIVE if primary else BORDER,
+        activeforeground="white" if primary else TEXT,
+        relief="flat",
+        borderwidth=0,
+        padx=padx,
+        pady=pady,
+        font=("Sans", 10, "bold") if primary else BODY_FONT,
+        cursor="hand2",
+    )
+    return widget
+
+
 class LinDiveApp:
     """One window: task entry, dry-run toggle, confirm dialog, log, screenshot."""
 
@@ -430,6 +466,24 @@ class LinDiveApp:
         self._root = root
         root.title("LinDive")
         root.geometry("920x680")
+        root.configure(bg=BG)
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure(
+            "TCombobox",
+            fieldbackground=RAISED,
+            background=RAISED,
+            foreground=TEXT,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+            padding=4,
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", RAISED)],
+            foreground=[("readonly", TEXT)],
+        )
 
         self._events: queue.Queue[Event] = queue.Queue()
         self._timing = TimingLog(Path(".lindive") / "timing.jsonl")
@@ -453,23 +507,56 @@ class LinDiveApp:
         self._model_var = tk.StringVar(value=default_model)
         model_values = (default_model, *(m for m in MODEL_OPTIONS if m != default_model))
 
-        tk.Label(root, text="Task").pack(anchor="w", padx=8, pady=(8, 0))
-        self._entry = tk.Entry(root)
-        self._entry.pack(fill="x", padx=8)
+        header = tk.Frame(root, bg=BG)
+        header.pack(fill="x", padx=12, pady=(10, 2))
+        tk.Label(header, text="LinDive", font=TITLE_FONT, bg=BG, fg=TEXT).pack(side="left")
+        tk.Label(header, text="Local desktop agent", font=SMALL_FONT, bg=BG, fg=MUTED).pack(
+            side="left", padx=(10, 0)
+        )
+        self._status_label = tk.Label(
+            header, text="Loading model...", font=SMALL_FONT, bg=BG, fg=MUTED
+        )
+        self._status_label.pack(side="right")
+
+        tk.Label(root, text="Task", font=SMALL_FONT, bg=BG, fg=MUTED).pack(
+            anchor="w", padx=12, pady=(8, 0)
+        )
+        self._entry = tk.Entry(
+            root,
+            bg=SURFACE,
+            fg=TEXT,
+            insertbackground=TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+            font=("Sans", 11),
+        )
+        self._entry.pack(fill="x", padx=12, pady=(4, 6), ipady=6)
         self._entry.bind("<Return>", lambda _event: self._start_run())
         self._entry.focus_set()
         root.bind("<Escape>", lambda _event: self._cancel_current())
         root.bind("<Control-space>", lambda _event: self._toggle_mic())
 
-        controls = tk.Frame(root)
-        controls.pack(fill="x", padx=8, pady=6)
-        tk.Checkbutton(controls, text="Dry-run (plan only)", variable=self._dry_run).pack(
+        controls = tk.Frame(root, bg=BG)
+        controls.pack(fill="x", padx=12, pady=6)
+        check_style: dict[str, Any] = {
+            "bg": BG,
+            "fg": TEXT,
+            "activebackground": BG,
+            "activeforeground": TEXT,
+            "selectcolor": RAISED,
+            "font": BODY_FONT,
+        }
+        tk.Checkbutton(controls, text="Dry-run", variable=self._dry_run, **check_style).pack(
             side="left"
         )
-        tk.Checkbutton(controls, text="Fake provider (offline test)", variable=self._fake).pack(
+        tk.Checkbutton(controls, text="Fake provider", variable=self._fake, **check_style).pack(
             side="left", padx=12
         )
-        tk.Label(controls, text="Model").pack(side="left", padx=(12, 4))
+        tk.Label(controls, text="Model", font=SMALL_FONT, bg=BG, fg=MUTED).pack(
+            side="left", padx=(12, 4)
+        )
         ttk.Combobox(
             controls,
             textvariable=self._model_var,
@@ -477,9 +564,9 @@ class LinDiveApp:
             state="readonly",
             width=22,
         ).pack(side="left")
-        self._mic_button = tk.Button(controls, text="Mic", command=self._toggle_mic)
+        self._mic_button = _style_button(tk.Button(controls, text="Mic", command=self._toggle_mic))
         self._mic_button.pack(side="left", padx=12)
-        tk.Checkbutton(controls, text="Speak replies", variable=self._speak).pack(
+        tk.Checkbutton(controls, text="Speak replies", variable=self._speak, **check_style).pack(
             side="left", padx=12
         )
         tk.Checkbutton(
@@ -487,16 +574,42 @@ class LinDiveApp:
             text="Tray strip",
             variable=self._tray_var,
             command=self._toggle_tray_strip,
+            **check_style,
         ).pack(side="left", padx=12)
-        self._run_button = tk.Button(controls, text="Run", command=self._start_run)
+        self._run_button = _style_button(
+            tk.Button(controls, text="Run", command=self._start_run), primary=True
+        )
         self._run_button.pack(side="right")
 
-        tk.Label(root, text="Log").pack(anchor="w", padx=8)
-        self._log = tk.Text(root, height=14, wrap="word", state="disabled")
-        self._log.pack(fill="x", padx=8, pady=(0, 6))
+        tk.Label(root, text="Log", font=SMALL_FONT, bg=BG, fg=MUTED).pack(anchor="w", padx=12)
+        self._log = tk.Text(
+            root,
+            height=13,
+            wrap="word",
+            state="disabled",
+            bg=LOG_BG,
+            fg=LOG_TEXT,
+            insertbackground=LOG_TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=BORDER,
+            font=LOG_FONT,
+            padx=8,
+            pady=6,
+        )
+        self._log.pack(fill="x", padx=12, pady=(2, 6))
 
-        self._shot_label = tk.Label(root, text="Screenshot after a real execution appears here")
-        self._shot_label.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        shot_frame = tk.Frame(root, bg=BORDER)
+        shot_frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        self._shot_label = tk.Label(
+            shot_frame,
+            text="Screenshot after a real execution appears here",
+            font=BODY_FONT,
+            bg=SURFACE,
+            fg=MUTED,
+        )
+        self._shot_label.pack(fill="both", expand=True, padx=1, pady=1)
 
         root.protocol("WM_DELETE_WINDOW", self._close)
         self._timing.record("app_start", {"platform": "x11", "dry_run_default": True})
@@ -612,7 +725,13 @@ class LinDiveApp:
 
     def _handle(self, kind: str, payload: Any) -> None:
         if kind == "log":
-            self._append_log(str(payload))
+            text = str(payload)
+            if text.startswith("Model ready:"):
+                model_name = text.removeprefix("Model ready: ").split()[0]
+                self._status_label.configure(text=f"Ready · {model_name}", fg=OK_TEXT)
+            elif text.startswith("Model warmup failed"):
+                self._status_label.configure(text="Model unavailable", fg=ERR_TEXT)
+            self._append_log(text)
         elif kind == "screenshot":
             self._timing.record("ui_screenshot", {"chars": len(str(payload))})
             self._show_screenshot(str(payload))
@@ -702,6 +821,7 @@ class LinDiveApp:
 
         dialog = tk.Toplevel(self._root)
         self._confirm_dialog = dialog
+        dialog.configure(bg=BG)
         dialog.title("Confirm execution")
         dialog.transient(self._root)
         tk.Label(
@@ -709,17 +829,21 @@ class LinDiveApp:
             text=f"{describe_action(action)}\nSafety: allowed - {decision.reason}\nExecute?",
             wraplength=420,
             justify="left",
+            bg=BG,
+            fg=TEXT,
+            font=BODY_FONT,
         ).pack(padx=12, pady=12)
         if action.action == "click" and action.x is not None and action.y is not None:
             self._show_marker(dialog, action)
-        buttons = tk.Frame(dialog)
+        buttons = tk.Frame(dialog, bg=BG)
         buttons.pack(pady=(0, 12))
-        tk.Button(buttons, text="Cancel", command=lambda: self._answer(False, dialog)).pack(
-            side="left", padx=6
-        )
-        tk.Button(buttons, text="Execute", command=lambda: self._answer(True, dialog)).pack(
-            side="left", padx=6
-        )
+        _style_button(
+            tk.Button(buttons, text="Cancel", command=lambda: self._answer(False, dialog))
+        ).pack(side="left", padx=6)
+        _style_button(
+            tk.Button(buttons, text="Execute", command=lambda: self._answer(True, dialog)),
+            primary=True,
+        ).pack(side="left", padx=6)
         dialog.protocol("WM_DELETE_WINDOW", lambda: self._answer(False, dialog))
         dialog.focus_set()
 
@@ -756,19 +880,28 @@ class LinDiveApp:
         if self._tray_window is not None and self._tray_window.winfo_exists():
             return
         strip = tk.Toplevel(self._root)
+        strip.configure(bg=SURFACE)
         strip.overrideredirect(True)
         try:
             strip.attributes("-topmost", True)
         except tk.TclError:
             pass
-        width, height = 190, 44
+        width, height = 252, 52
         x = self._root.winfo_screenwidth() - width - 12
         y = self._root.winfo_screenheight() - height - 12
         strip.geometry(f"{width}x{height}+{x}+{y}")
-        tk.Label(strip, text="LinDive").pack(side="left", padx=6)
-        tk.Button(strip, text="Show", command=self._show_main).pack(side="left", padx=2)
-        tk.Button(strip, text="Hide", command=self._root.iconify).pack(side="left", padx=2)
-        tk.Button(strip, text="Quit", command=self._close).pack(side="left", padx=2)
+        tk.Label(strip, text="LinDive", font=("Sans", 10, "bold"), bg=SURFACE, fg=TEXT).pack(
+            side="left", padx=6
+        )
+        _style_button(tk.Button(strip, text="Show", command=self._show_main), padx=6, pady=3).pack(
+            side="left", padx=2
+        )
+        _style_button(
+            tk.Button(strip, text="Hide", command=self._root.iconify), padx=6, pady=3
+        ).pack(side="left", padx=2)
+        _style_button(tk.Button(strip, text="Quit", command=self._close), padx=6, pady=3).pack(
+            side="left", padx=2
+        )
         self._tray_window = strip
 
     def _show_main(self) -> None:
