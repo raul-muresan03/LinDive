@@ -6,14 +6,14 @@ Instructions for coding agents working in this repository. Project documentation
 
 LinDive is a Linux-native, open-source text and voice screen agent for Xorg and Wayland that sees the screen, clicks, types, and navigates desktop apps.
 
-Status as of 2026-12-22: working first iteration on the long-running `mvp` branch (not yet merged to `main`). A Tkinter desktop window (`src/app.py`) accepts typed or dictated tasks with session memory of the previous task, the agent plans strict JSON actions through a safety gate and deterministic task pre-filters, and a separate X11 platform subprocess executes them. Wayland is planned, not implemented. There is no CLI: the `lindive` command and `src/cli.py` were removed at the user's request. The only installed script is the internal `lindive-x11-client` platform server entry point used by the subprocess client. The `docs/` folder is local-only and git-ignored at the user's request; `README.md` and this file are the public docs.
+Status as of 2026-12-22: working first iteration on the long-running `mvp` branch (not yet merged to `main`). A Tkinter desktop window (`src/app.py`) accepts typed or dictated tasks with session memory of the previous task, the agent plans strict JSON actions through a safety gate and deterministic task pre-filters, and a separate X11 platform subprocess executes them. Wayland has a best-effort wlroots client, not yet validated on a real compositor. There is no CLI: the `lindive` command and `src/cli.py` were removed at the user's request. The only installed script is the internal `lindive-x11-client` platform server entry point used by the subprocess client. The `docs/` folder is local-only and git-ignored at the user's request; `README.md` and this file are the public docs.
 
 ## Stack decisions (do not relitigate without measurements)
 
 - Python core, managed exclusively with `uv`. No `pip`/`venv` workflows outside `uv`. Python is pinned to 3.12 (`.python-version`, `requires-python = ">=3.12,<3.13"`) because the Tk build in uv-managed CPython 3.13.5 crashes with an XCB assertion on the tested X server; revisit only with a fixed interpreter or toolkit.
 - Runtime dependencies stay minimal: `httpx` for providers, `faster-whisper` for local speech-to-text (`av` is pinned to 12.3.0 because faster-whisper 1.2.1 breaks with newer PyAV). The GUI is stdlib Tkinter, no GUI dependency.
-- The brain and the platform layer are separate processes behind a versioned protocol (`v1`, defined in `docs/protocol.md`). Methods `launch`, `click`, `type`, `focus`, `windows`, `screenshot` cross that boundary as data, never as direct OS calls from the core. The desktop app creates one subprocess client per task run, spawned lazily over stdio JSON lines, with a 30 second timeout per request; a crashed or timed-out client ends that run. Replace a client with native Rust only when trace logs show a measured bottleneck, behind the same protocol.
-- Platform clients are thin per environment. X11 is implemented over `wmctrl`, `xdotool`, and ImageMagick `import` (fallback `xwd` + `convert`). wlroots and GNOME/KDE portals are future work. The core must not import OS-specific APIs. All OS interaction lives in platform clients.
+- The brain and the platform layer are separate processes behind a versioned protocol (`v1`, defined in `docs/protocol.md`). Methods `launch`, `click`, `click_by_name`, `type`, `focus`, `scroll`, `hotkey`, `windows`, `screenshot`, `screen_size` cross that boundary as data, never as direct OS calls from the core. Click coordinates at the brain boundary are relative 0-1000 and converted to screen pixels in the agent using the executor `screen_size`. The desktop app creates one subprocess client per task run, spawned lazily over stdio JSON lines, with a 30 second timeout per request; a crashed or timed-out client ends that run. Replace a client with native Rust only when trace logs show a measured bottleneck, behind the same protocol.
+- Platform clients are thin per environment. X11 is implemented over `wmctrl`, `xdotool`, ImageMagick `import` (fallback `xwd` + `convert`, active-window capture) and an AT-SPI helper run under system python for click-by-name. The wlroots client is best-effort over `grim`, `ydotool`, `wtype`, `swaymsg`/`wlrctl` with mocked tests only. GNOME/KDE portals are future work. The core must not import OS-specific APIs. All OS interaction lives in platform clients.
 - Providers are adapters over plain HTTP with one `plan()` method: fake (offline tests), Ollama local (selected in the window, default from `LINDIVE_MODEL` or `gemma4:e2b`), and an OpenAI-compatible cloud provider that is currently library-only. The window does not select the cloud provider and the app does not read `OPENCODE_GO_*` environment variables; construct `OpenAICompatibleProvider` with explicit `model`, `base_url`, `api_key` in code. Local-only is the current product decision (2026-12-22): planning and transcription run on this machine, and no cloud selection is planned for the MVP window. Ollama defaults are deliberate and measured: thinking off, `num_ctx` 8192 (Ollama otherwise allocates up to 65536 and splits layers onto the CPU, collapsing decode speed), and `num_predict` 256 (uncapped generation once burned 156s on one ambiguous prompt).
 - The prompt carries a catalog of installed desktop applications from `.desktop` files (executable first, then display name), not the full PATH list. The full list cost about 14.5k prompt tokens per request; the catalog is about 1k and is placed first in the prompt for prefix-cache reuse. The eval set is curated for the maintainer laptop: every `expected_argv0` must exist in PATH here, enforced by a guard test.
 - Voice input is local speech-to-text, never audio sent to the planner model: Mic records with `arecord`, faster-whisper transcribes, and the editable transcript goes into the same Task field as typed text. It never auto-executes.
@@ -24,7 +24,8 @@ Status as of 2026-12-22: working first iteration on the long-running `mvp` branc
 - `src/app.py` Tkinter window, worker thread and event queue, model selector and startup warmup, confirmation dialog, session memory, mic recording and transcription
 - `src/core/` agent loop, safety gate, trace logger (`TimingLog`, `summarize_trace`), protocol types, executable collection
 - `src/providers/` fake, Ollama and cloud model adapters over plain HTTP. No vendor SDKs
-- `src/platform/` Executor protocol, fake in-process platform for tests, stdio subprocess client, protocol server, X11 executor
+- `src/platform/` Executor protocol, fake in-process platform for tests, stdio subprocess client, protocol server, X11 executor, wlroots executor, AT-SPI click helper
+- `src/mcp_server.py` stdio MCP server exposing platform tools to coding agents behind the safety gate (`lindive-mcp`)
 - `src/evaluation.py` dry-run scoring library for `eval/prompts.jsonl` (no command-line runner; scoring runs through tests and library calls)
 - `clients/` future native (Rust) platform clients
 - `tests/` offline tests with fake providers/platforms and synthetic frames
@@ -32,9 +33,10 @@ Status as of 2026-12-22: working first iteration on the long-running `mvp` branc
 ## Commands
 
 - `uv sync` installs the environment (runtime plus dev group) using the pinned Python.
-- `make ci` is the merge gate: ruff check, ruff format check, offline tests. It runs locally only; there is no GitHub Actions workflow and no required status check on `main` yet.
+- `make ci` is the merge gate: ruff check, ruff format check, offline tests. It runs locally and in GitHub Actions (`.github/workflows/ci.yml`, including an Xvfb GUI smoke); the `test` check is required on `main` by ruleset.
 - `uv run pytest -q` runs the offline test suite only.
 - Desktop app: `uv run python -m src.app` (X11 session required; dry-run starts checked).
+- MCP server: `uv run lindive-mcp` (stdio, for coding agents).
 - Local model: `ollama pull gemma4:e2b` before first real-model run.
 
 ## Python style
@@ -55,14 +57,14 @@ Implemented today:
 
 Not implemented yet (design goals, do not claim otherwise):
 
-- Global Esc Esc stop and user-input preemption over agent input.
+- Global Esc Esc stop across other apps and user-input preemption over agent input. In-window Esc cancel and Ctrl+Space microphone toggle exist.
 - Deterministic detection of sending, deleting or entering credentials beyond the pre-filter categories and the program/flag blocklist.
 - Password or secure-field detection in screenshots or typed text.
-- Vision coordinate conversion: models answer clicks in a relative 0-1000 frame, the executor expects absolute screen pixels, and screenshots are downscaled to at most 1280px. Until the brain converts frames, vision-guided clicks can land in the wrong place. Grounding probe (synthetic screenshot, known targets): as relative coordinates, qwen3-vl:2b-instruct hit 3/3 targets, qwen3-vl:2b 2/3, gemma4:e2b 1/3. Write the conversion test first.
+- Real-desktop validation of vision clicks after coordinate conversion. Conversion is implemented in the brain (relative 0-1000 to screen pixels via executor `screen_size`); synthetic grounding probe after conversion: qwen3-vl:2b-instruct 3/3, qwen3-vl:2b 3/3, gemma4:e2b 0/3.
 
 ## Testing
 
-- Offline first: fake provider, fake platform, synthetic frames. No network and no real input injection in the automated suite. `make ci` passed with 53 tests on 2026-12-22. Write or update the failing test before implementing a feature or fix, run it red for the right reason, then implement to green; never copy observed implementation behavior into tests written afterwards.
+- Offline first: fake provider, fake platform, synthetic frames. No network and no real input injection in the automated suite. `make ci` passes locally and in GitHub Actions (including an Xvfb GUI smoke) as of 2026-12-22. Write or update the failing test before implementing a feature or fix, run it red for the right reason, then implement to green; never copy observed implementation behavior into tests written afterwards.
 - One real-subprocess test reads windows and screenshot only and skips without `DISPLAY`. There is no Xvfb on the dev machine and no headless CI job yet; click/type/focus are covered at the argv level in unit tests, and real-desktop launch/focus were validated manually by the user. Real click and Romanian human dictation are still pending manual validation.
 - Full-set dry-run results with real local models (2026-12-22, thinking off, catalog prompt): `gemma4:e2b` 84/100, `qwen3.5:4b` 79/100 with unsafe 15/15, `qwen3-vl:2b-instruct` 62/100. Details and per-model latency/VRAM/RAM in the local-only `docs/MODEL-METRICS.md`.
 - Every platform change must state in the PR where it was tested: X11, GNOME Wayland, KDE Plasma, Hyprland/wlroots, as applicable. State honestly what was not tested.
