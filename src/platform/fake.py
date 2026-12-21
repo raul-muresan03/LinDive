@@ -63,6 +63,16 @@ class FakePlatform:
             return f"focused {found}"
         raise RuntimeError(f"window not found: {query}")
 
+    def scroll(self, delta_x: int, delta_y: int) -> str:
+        """Record a scroll."""
+        self.calls.append(("scroll", delta_x, delta_y))
+        return f"scrolled {delta_x},{delta_y}"
+
+    def hotkey(self, keys: tuple[str, ...]) -> str:
+        """Record a hotkey."""
+        self.calls.append(("hotkey", keys))
+        return f"hotkey {'+'.join(keys)}"
+
     def windows(self) -> tuple[str, ...]:
         """Return the recorded window titles."""
         return tuple(self._windows)

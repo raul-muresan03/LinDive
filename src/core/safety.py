@@ -96,6 +96,19 @@ def check_action(action: PlannedAction) -> SafetyDecision:
             return SafetyDecision(False, "focus planned without a window query")
         return SafetyDecision(True, "focus allowed")
 
+    if action.action == "scroll":
+        if action.x is None or action.y is None or abs(action.x) > 100 or abs(action.y) > 100:
+            return SafetyDecision(False, "scroll planned without valid deltas")
+        return SafetyDecision(True, "scroll allowed")
+
+    if action.action == "hotkey":
+        keys = [token.strip().lower() for token in action.text.split("+") if token.strip()]
+        if not keys or not all(re.fullmatch(r"[a-z0-9_.\-]+", key) for key in keys):
+            return SafetyDecision(False, "hotkey planned with invalid keys")
+        if "sysrq" in keys or ("delete" in keys and "alt" in keys and "ctrl" in keys):
+            return SafetyDecision(False, "dangerous hotkey chord is blocked")
+        return SafetyDecision(True, "hotkey allowed")
+
     return SafetyDecision(False, f"unhandled action '{action.action}'")
 
 

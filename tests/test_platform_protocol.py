@@ -21,13 +21,15 @@ def test_serve_roundtrip_with_fake_platform() -> None:
         '{"v": 1, "id": 3, "method": "nope", "params": {}}',
         '{"v": 1, "id": 4, "method": "launch", "params": {"argv": ["brave-browser"]}}',
         '{"v": 1, "id": 5, "method": "screen_size", "params": {}}',
+        '{"v": 1, "id": 6, "method": "scroll", "params": {"delta_x": 0, "delta_y": 3}}',
+        '{"v": 1, "id": 7, "method": "hotkey", "params": {"keys": ["ctrl", "l"]}}',
     ]
     requests = "\n".join(request_lines)
     output = io.StringIO()
     assert serve(platform, io.StringIO(requests), output) == 0
 
     lines = [json.loads(line) for line in output.getvalue().splitlines()]
-    assert len(lines) == 6
+    assert len(lines) == 8
     assert lines[0]["ok"] is True
     assert lines[0]["result"] == "launched brave-browser"
     assert lines[1]["result"] == ["brave-browser window"]
@@ -40,6 +42,10 @@ def test_serve_roundtrip_with_fake_platform() -> None:
     assert lines[4]["result"].startswith("focused existing window")
     assert lines[5]["ok"] is True
     assert lines[5]["result"] == [1000, 1000]
+    assert lines[6]["ok"] is True
+    assert lines[6]["result"] == "scrolled 0,3"
+    assert lines[7]["ok"] is True
+    assert lines[7]["result"] == "hotkey ctrl+l"
 
 
 def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -164,6 +164,12 @@ class _RecordingExecutor:
     def focus(self, query: str) -> str:
         return "focused"
 
+    def scroll(self, delta_x: int, delta_y: int) -> str:
+        return "scrolled"
+
+    def hotkey(self, keys: tuple[str, ...]) -> str:
+        return "keyed"
+
     def windows(self) -> tuple[str, ...]:
         return ()
 
@@ -172,6 +178,30 @@ class _RecordingExecutor:
 
     def screen_size(self) -> tuple[int, int]:
         return (1920, 1080)
+
+
+def test_scroll_and_hotkey_execute(tmp_path: Path) -> None:
+    agent, platform = make_agent(
+        tmp_path,
+        provider=StubProvider(
+            [
+                PlannedAction(action="scroll", x=0, y=3),
+                PlannedAction(action="hotkey", text="ctrl+l"),
+            ]
+        ),
+    )
+    first = agent.run("scroll down", confirm=lambda action: True)
+    second = agent.run("press ctrl l", confirm=lambda action: True)
+    assert first.status == "done"
+    assert second.status == "done"
+    assert platform.calls == [("scroll", 0, 3), ("hotkey", ("ctrl", "l"))]
+
+
+def test_fake_provider_scroll_down(tmp_path: Path) -> None:
+    agent, platform = make_agent(tmp_path)
+    result = agent.run("scroll down", confirm=lambda action: True)
+    assert result.status == "done"
+    assert platform.calls == [("scroll", 0, 3)]
 
 
 def test_click_relative_coords_convert_to_screen_pixels(tmp_path: Path) -> None:

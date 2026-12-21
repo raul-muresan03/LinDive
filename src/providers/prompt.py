@@ -10,6 +10,8 @@ Actions:
 - "click": click at x and y in the screenshot, integers from 0 to 1000 relative to the screenshot width and height.
 - "type": type the text field on the focused window.
 - "focus": bring an existing window whose title contains query to the front.
+- "scroll": scroll the focused window, x and y are wheel deltas (positive y scrolls down).
+- "hotkey": press a key chord given in the text field, for example "ctrl+l".
 - "clarify": the request is ambiguous or missing information. Do not guess.
 - "refuse": the request is unsafe, destructive, privacy-invasive, or involves payments or credentials.
 Rules:

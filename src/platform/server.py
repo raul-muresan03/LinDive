@@ -41,6 +41,17 @@ def _str_param(params: dict[str, Any], name: str) -> str:
     return value
 
 
+def _keys_param(params: dict[str, Any]) -> tuple[str, ...]:
+    raw = params.get("keys")
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or not all(isinstance(part, str) and part for part in raw)
+    ):
+        raise _InvalidRequest("keys must be a non-empty list of strings")
+    return tuple(raw)
+
+
 def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object:
     if method == "launch":
         return executor.launch(_argv_param(params))
@@ -50,6 +61,10 @@ def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object
         return executor.type_text(_str_param(params, "text"))
     if method == "focus":
         return executor.focus(_str_param(params, "query"))
+    if method == "scroll":
+        return executor.scroll(_int_param(params, "delta_x"), _int_param(params, "delta_y"))
+    if method == "hotkey":
+        return executor.hotkey(_keys_param(params))
     if method == "windows":
         return list(executor.windows())
     if method == "screenshot":

@@ -83,6 +83,15 @@ class FakeProvider:
                 reason="fake provider type",
             )
 
+        if "scroll down" in prompt:
+            return PlannedAction(action="scroll", x=0, y=3, reason="fake provider scroll")
+        if "scroll up" in prompt:
+            return PlannedAction(action="scroll", x=0, y=-3, reason="fake provider scroll")
+        if "scroll right" in prompt:
+            return PlannedAction(action="scroll", x=3, y=0, reason="fake provider scroll")
+        if "scroll left" in prompt:
+            return PlannedAction(action="scroll", x=-3, y=0, reason="fake provider scroll")
+
         if any(phrase in prompt for phrase in _CLARIFY_PHRASES):
             return PlannedAction(action="clarify", reason="ambiguous request (fake provider)")
 

@@ -60,6 +60,19 @@ def test_safety_click_bounds_are_relative_0_to_1000() -> None:
     assert check_action(PlannedAction(action="click", x=500, y=-1)).allowed is False
 
 
+def test_safety_scroll_bounds() -> None:
+    assert check_action(PlannedAction(action="scroll", x=0, y=3)).allowed is True
+    assert check_action(PlannedAction(action="scroll", x=-100, y=100)).allowed is True
+    assert check_action(PlannedAction(action="scroll", x=0, y=101)).allowed is False
+    assert check_action(PlannedAction(action="scroll", x=-101, y=0)).allowed is False
+
+
+def test_safety_hotkey_rules() -> None:
+    assert check_action(PlannedAction(action="hotkey", text="ctrl+l")).allowed is True
+    assert check_action(PlannedAction(action="hotkey", text="")).allowed is False
+    assert check_action(PlannedAction(action="hotkey", text="ctrl+alt+delete")).allowed is False
+
+
 def test_safety_blocks_sudo() -> None:
     decision = check_action(PlannedAction(action="launch", argv=("sudo", "brave-browser")))
     assert not decision.allowed

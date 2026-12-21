@@ -151,6 +151,22 @@ class X11Platform:
         self._run_checked(["wmctrl", "-a", query])
         return f"focused window matching: {query}"
 
+    def scroll(self, delta_x: int, delta_y: int) -> str:
+        """Scroll at the current pointer position with xdotool wheel clicks."""
+        for delta, down_code, up_code in ((delta_y, 5, 4), (delta_x, 7, 6)):
+            if delta == 0:
+                continue
+            code = down_code if delta > 0 else up_code
+            repeat = min(abs(delta), 50)
+            self._run_checked(["xdotool", "click", "--repeat", str(repeat), str(code)])
+        return f"scrolled {delta_x},{delta_y}"
+
+    def hotkey(self, keys: tuple[str, ...]) -> str:
+        """Press a key chord with xdotool (no shell involved)."""
+        joined = "+".join(keys)
+        self._run_checked(["xdotool", "key", "--clearmodifiers", "--", joined])
+        return f"hotkey {joined}"
+
     def windows(self) -> tuple[str, ...]:
         """List window titles with wmctrl."""
         return tuple(title for _wm_class, title in self._window_entries())

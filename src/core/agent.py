@@ -37,6 +37,14 @@ class Executor(Protocol):
         """Focus a window matching query and return an observation string."""
         ...
 
+    def scroll(self, delta_x: int, delta_y: int) -> str:
+        """Scroll by wheel deltas and return an observation string."""
+        ...
+
+    def hotkey(self, keys: tuple[str, ...]) -> str:
+        """Press a key chord and return an observation string."""
+        ...
+
     def windows(self) -> tuple[str, ...]:
         """List open window titles."""
         ...
@@ -290,6 +298,13 @@ class Agent:
             return self._executor.type_text(action.text)
         if action.action == "focus":
             return self._executor.focus(action.query or action.executable)
+        if action.action == "scroll":
+            return self._executor.scroll(action.x or 0, action.y or 0)
+        if action.action == "hotkey":
+            keys = tuple(token.strip() for token in action.text.split("+") if token.strip())
+            if not keys:
+                raise RuntimeError("hotkey without keys reached the executor")
+            return self._executor.hotkey(keys)
         raise RuntimeError(f"unexecutable action reached the executor: {action.action}")
 
     def _screen_size(self) -> tuple[int, int]:

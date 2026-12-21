@@ -101,6 +101,16 @@ class SubprocessPlatformClient:
         result = self._request("focus", {"query": query})
         return self._expect_str(result, "focus")
 
+    def scroll(self, delta_x: int, delta_y: int) -> str:
+        """Request a scroll from the platform process."""
+        result = self._request("scroll", {"delta_x": delta_x, "delta_y": delta_y})
+        return self._expect_str(result, "scroll")
+
+    def hotkey(self, keys: tuple[str, ...]) -> str:
+        """Request a hotkey from the platform process."""
+        result = self._request("hotkey", {"keys": list(keys)})
+        return self._expect_str(result, "hotkey")
+
     def windows(self) -> tuple[str, ...]:
         """Request the window title list from the platform process."""
         result = self._request("windows", {})

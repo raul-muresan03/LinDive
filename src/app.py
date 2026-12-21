@@ -38,6 +38,10 @@ def describe_action(action: PlannedAction) -> str:
         summary = f"type {action.text[:80]!r}"
     elif action.action == "focus":
         summary = f"focus window matching {action.query!r}"
+    elif action.action == "scroll":
+        summary = f"scroll {action.x},{action.y}"
+    elif action.action == "hotkey":
+        summary = f"hotkey {action.text}"
     else:
         summary = action.action
     return f"{summary} ({action.reason})" if action.reason else summary
