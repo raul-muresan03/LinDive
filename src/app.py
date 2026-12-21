@@ -3,6 +3,8 @@
 import base64
 import os
 import queue
+import subprocess
+import tempfile
 import threading
 import tkinter as tk
 from collections.abc import Callable
@@ -109,6 +111,63 @@ def run_task(
         events.put(("done", None))
 
 
+_WHISPER_CACHE: dict[str, Any] = {}
+
+Transcriber = Callable[[Path], str]
+
+
+def transcribe(path: Path, model_name: str = "base") -> str:
+    """Transcribe one wav file locally with faster-whisper."""
+    from faster_whisper import WhisperModel
+
+    if model_name not in _WHISPER_CACHE:
+        _WHISPER_CACHE[model_name] = WhisperModel(model_name, device="cpu", compute_type="int8")
+    model = _WHISPER_CACHE[model_name]
+    segments, _info = model.transcribe(str(path))
+    return "".join(segment.text for segment in segments).strip()
+
+
+def start_recording(path: Path) -> subprocess.Popen[bytes]:
+    """Start arecord writing a 16 kHz mono wav file."""
+    return subprocess.Popen(
+        ["arecord", "-q", "-t", "wav", "-f", "S16_LE", "-r", "16000", "-c", "1", str(path)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def stop_recording(proc: subprocess.Popen[bytes]) -> None:
+    """Stop arecord and wait for it to finish the wav file."""
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+
+
+def voice_worker(
+    proc: Any,
+    path: Path,
+    events: queue.Queue[Event],
+    transcribe_fn: Transcriber = transcribe,
+) -> None:
+    """Stop recording, transcribe, post the text. Never starts a run."""
+    try:
+        stop_recording(proc)
+        text = transcribe_fn(path)
+        if text:
+            events.put(("log", f"Voice: {text!r} (edit in Task, then press Run)"))
+            events.put(("transcript", text))
+        else:
+            events.put(("log", "Voice: no speech recognized."))
+    except Exception as exc:  # noqa: BLE001 - worker boundary: failures become log events
+        events.put(("log", f"Voice error: {exc}"))
+    finally:
+        events.put(("mic_done", None))
+
+
 class LinDiveApp:
     """One window: task entry, dry-run toggle, confirm dialog, log, screenshot."""
 
@@ -120,6 +179,8 @@ class LinDiveApp:
         self._events: queue.Queue[Event] = queue.Queue()
         self._pending: tuple[threading.Event, dict[str, bool]] | None = None
         self._photo: tk.PhotoImage | None = None
+        self._recording_proc: subprocess.Popen[bytes] | None = None
+        self._recording_path: Path | None = None
 
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
@@ -138,6 +199,8 @@ class LinDiveApp:
         tk.Checkbutton(controls, text="Fake provider (offline test)", variable=self._fake).pack(
             side="left", padx=12
         )
+        self._mic_button = tk.Button(controls, text="Mic", command=self._toggle_mic)
+        self._mic_button.pack(side="left", padx=12)
         self._run_button = tk.Button(controls, text="Run", command=self._start_run)
         self._run_button.pack(side="right")
 
@@ -151,6 +214,31 @@ class LinDiveApp:
         root.protocol("WM_DELETE_WINDOW", self._close)
         self._append_log("Ready. Dry-run is on: Run only plans, executes nothing.")
         self._poll()
+
+    def _toggle_mic(self) -> None:
+        if self._recording_proc is not None and self._recording_path is not None:
+            proc = self._recording_proc
+            path = self._recording_path
+            self._recording_proc = None
+            self._recording_path = None
+            self._mic_button.configure(text="Transcribing...", state="disabled")
+            threading.Thread(
+                target=voice_worker,
+                args=(proc, path, self._events),
+                daemon=True,
+            ).start()
+            return
+        fd, name = tempfile.mkstemp(prefix="lindive-voice-", suffix=".wav")
+        os.close(fd)
+        path = Path(name)
+        try:
+            self._recording_proc = start_recording(path)
+        except OSError as exc:
+            self._append_log(f"Microphone error: {exc}")
+            return
+        self._recording_path = path
+        self._mic_button.configure(text="Stop")
+        self._append_log("Recording... press Stop when done. Nothing runs automatically.")
 
     def _start_run(self) -> None:
         task = self._entry.get().strip()
@@ -188,6 +276,12 @@ class LinDiveApp:
             self._show_screenshot(str(payload))
         elif kind == "confirm":
             self._ask_confirm(payload)
+        elif kind == "transcript":
+            self._entry.delete(0, "end")
+            self._entry.insert(0, str(payload))
+            self._entry.focus_set()
+        elif kind == "mic_done":
+            self._mic_button.configure(text="Mic", state="normal")
         elif kind == "done":
             self._run_button.configure(state="normal")
 
@@ -244,6 +338,10 @@ class LinDiveApp:
         self._append_log(f"Confirm: {'execute' if ok else 'cancelled'}")
 
     def _close(self) -> None:
+        if self._recording_proc is not None:
+            self._recording_proc.terminate()
+            self._recording_proc = None
+            self._recording_path = None
         if self._pending is not None:
             done, holder = self._pending
             holder["ok"] = False

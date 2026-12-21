@@ -1,9 +1,13 @@
 """Desktop shell worker tests: queue events, confirmation gate, screenshot flow."""
 
 import queue
+import sys
 import threading
+import types
+from pathlib import Path
+from types import SimpleNamespace
 
-from src.app import describe_action, make_confirm, run_task
+from src.app import describe_action, make_confirm, run_task, transcribe, voice_worker
 from src.core.protocol import PlannedAction
 
 
@@ -90,3 +94,55 @@ def test_run_task_real_confirm_then_screenshot_event() -> None:
     assert ("screenshot", "QUJD") in collected
     logs = [str(payload) for kind, payload in collected if kind == "log"]
     assert any("Confirm" not in line and "done" in line for line in logs)
+
+
+def test_transcribe_uses_faster_whisper(monkeypatch: object) -> None:
+    calls: dict[str, object] = {}
+
+    class FakeModel:
+        def __init__(self, model: str, device: str, compute_type: str) -> None:
+            calls["model"] = model
+            calls["device"] = device
+            calls["compute_type"] = compute_type
+
+        def transcribe(self, path: str) -> tuple[list[SimpleNamespace], None]:
+            calls["path"] = path
+            return [SimpleNamespace(text=" Open "), SimpleNamespace(text="Firefox")], None
+
+    fake_module = types.ModuleType("faster_whisper")
+    fake_module.WhisperModel = FakeModel  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "faster_whisper", fake_module)  # type: ignore[attr-defined]
+    monkeypatch.setattr("src.app._WHISPER_CACHE", {})  # type: ignore[attr-defined]
+
+    assert transcribe(Path("voice.wav")) == "Open Firefox"
+    assert calls == {
+        "model": "base",
+        "device": "cpu",
+        "compute_type": "int8",
+        "path": "voice.wav",
+    }
+
+
+def test_voice_worker_posts_transcript_and_never_runs() -> None:
+    class FakeProc:
+        terminated = False
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+    proc = FakeProc()
+    events: queue.Queue[tuple[str, object]] = queue.Queue()
+    voice_worker(
+        proc,
+        Path("ignored.wav"),
+        events,  # type: ignore[arg-type]
+        transcribe_fn=lambda path: "Open Firefox",
+    )
+    items = _drain(events)
+    assert proc.terminated is True
+    assert ("transcript", "Open Firefox") in items
+    assert items[-1][0] == "mic_done"
+    assert all(kind not in ("confirm", "done", "screenshot") for kind, _payload in items)
