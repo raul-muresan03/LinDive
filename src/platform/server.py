@@ -1,10 +1,12 @@
 """Stdio JSON-lines server for a platform executor. Protocol v1, see docs/protocol.md."""
 
 import json
+import os
 import sys
 from typing import Any, TextIO
 
 from src.core.agent import Executor
+from src.platform.wayland import WaylandPlatform
 from src.platform.x11 import X11Platform
 
 
@@ -118,8 +120,11 @@ def serve(executor: Executor, input_text: TextIO, output_text: TextIO) -> int:
 
 
 def main() -> int:
-    """Run the X11 platform server on stdin/stdout."""
-    return serve(X11Platform(), sys.stdin, sys.stdout)
+    """Run the platform server on stdin/stdout (Wayland via LINDIVE_PLATFORM)."""
+    executor: Executor = (
+        WaylandPlatform() if os.environ.get("LINDIVE_PLATFORM") == "wayland" else X11Platform()
+    )
+    return serve(executor, sys.stdin, sys.stdout)
 
 
 if __name__ == "__main__":
