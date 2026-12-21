@@ -56,6 +56,27 @@ def test_click_moves_mouse_then_clicks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured == [["xdotool", "mousemove", "100", "200", "click", "1"]]
 
 
+def test_find_window_matches_reverse_dns_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    monkeypatch.setattr(platform, "_window_entries", lambda: [("org.gnome.Nautilus", "Home")])
+    assert platform._find_window("nautilus") == "Home"
+
+
+def test_focus_retries_when_window_disappears(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    attempts: list[str] = []
+
+    def flaky_focus(title: str) -> None:
+        attempts.append(title)
+        if len(attempts) == 1:
+            raise RuntimeError("BadWindow")
+
+    monkeypatch.setattr(platform, "_find_window", lambda query: "Home")
+    monkeypatch.setattr(platform, "_focus_title", flaky_focus)
+    assert platform.focus("nautilus") == "focused window: Home"
+    assert attempts == ["Home", "Home"]
+
+
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs an X11 display")
 def test_subprocess_client_windows_and_screenshot() -> None:
     client = SubprocessPlatformClient(timeout=15.0)

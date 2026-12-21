@@ -45,13 +45,25 @@ class X11Platform:
             if normalized in _normalize(title):
                 return title
         for wm_class, title in entries:
-            normalized_class = _normalize(wm_class)
-            if normalized == normalized_class or normalized_class.startswith(normalized):
+            if normalized in _normalize(wm_class):
                 return title
         return None
 
     def _focus_title(self, title: str) -> None:
         self._run_checked(["wmctrl", "-a", title])
+
+    def _focus_existing(self, candidate: str) -> str | None:
+        """Focus a matching window, retrying once if it vanished mid-focus."""
+        for _attempt in range(2):
+            title = self._find_window(candidate)
+            if title is None:
+                return None
+            try:
+                self._focus_title(title)
+            except RuntimeError:
+                continue
+            return title
+        return None
 
     def launch(self, argv: tuple[str, ...]) -> str:
         """Focus an existing matching window, or start the program detached.
@@ -62,9 +74,8 @@ class X11Platform:
         """
         if not argv:
             raise RuntimeError("launch called with empty argv")
-        existing = self._find_window(argv[0])
+        existing = self._focus_existing(argv[0])
         if existing is not None:
-            self._focus_title(existing)
             return f"focused existing window: {existing}"
 
         resolved = shutil.which(argv[0])
@@ -107,9 +118,8 @@ class X11Platform:
 
     def focus(self, query: str) -> str:
         """Bring a matching window to the front: title or class match, then wmctrl."""
-        title = self._find_window(query)
+        title = self._focus_existing(query)
         if title is not None:
-            self._focus_title(title)
             return f"focused window: {title}"
         self._run_checked(["wmctrl", "-a", query])
         return f"focused window matching: {query}"
