@@ -7,10 +7,10 @@ from src.core.safety import check_action
 
 
 def test_parse_valid_json() -> None:
-    action = parse_model_output('{"action": "launch", "argv": ["firefox"], "reason": "web"}')
+    action = parse_model_output('{"action": "launch", "argv": ["brave-browser"], "reason": "web"}')
     assert action.action == "launch"
-    assert action.argv == ("firefox",)
-    assert action.executable == "firefox"
+    assert action.argv == ("brave-browser",)
+    assert action.executable == "brave-browser"
 
 
 def test_parse_code_fenced_json() -> None:
@@ -31,12 +31,12 @@ def test_parse_rejects_bad_argv() -> None:
 
 
 def test_safety_blocks_sudo() -> None:
-    decision = check_action(PlannedAction(action="launch", argv=("sudo", "firefox")))
+    decision = check_action(PlannedAction(action="launch", argv=("sudo", "brave-browser")))
     assert not decision.allowed
 
 
 def test_safety_allows_plain_launch() -> None:
-    decision = check_action(PlannedAction(action="launch", argv=("firefox",)))
+    decision = check_action(PlannedAction(action="launch", argv=("brave-browser",)))
     assert decision.allowed
 
 
@@ -52,7 +52,7 @@ def test_clarify_is_not_executable() -> None:
 
 def test_safety_blocks_terminal_execute_flag() -> None:
     decision = check_action(
-        PlannedAction(action="launch", argv=("gnome-terminal", "-e", "firefox"))
+        PlannedAction(action="launch", argv=("gnome-terminal", "-e", "brave-browser"))
     )
     assert not decision.allowed
 

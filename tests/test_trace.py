@@ -53,8 +53,8 @@ def test_agent_run_id_correlates_all_events(tmp_path: Path) -> None:
     timing = TimingLog(path)
     agent = Agent(FakeProvider(), FakePlatform(), timing=timing)
 
-    first = agent.run("Open Firefox", ("firefox",), dry_run=True)
-    second = agent.run("type hello", ("firefox",), dry_run=True)
+    first = agent.run("Open Brave", ("brave-browser",), dry_run=True)
+    second = agent.run("type hello", ("brave-browser",), dry_run=True)
 
     assert first.run_id and second.run_id != first.run_id
     entries = _entries(path)
@@ -65,5 +65,5 @@ def test_agent_run_id_correlates_all_events(tmp_path: Path) -> None:
     assert [entry["seq"] for entry in entries] == list(range(1, len(entries) + 1))
 
     plan_entries = [entry for entry in entries if entry["event"] == "plan"]
-    assert plan_entries[0]["argv"] == ["firefox"]
+    assert plan_entries[0]["argv"] == ["brave-browser"]
     assert "text" not in plan_entries[1]

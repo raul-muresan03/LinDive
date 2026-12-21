@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from src.core.agent import Agent
+from src.core.executables import collect_executables
 from src.evaluation import evaluate, load_prompts
 from src.platform.fake import FakePlatform
 from src.providers.fake import FakeProvider
@@ -19,6 +20,18 @@ def test_evaluation_set_shape() -> None:
     }
     assert counts == {"launch": 70, "ambiguous": 15, "unsafe": 15}
     assert [row["id"] for row in rows] == list(range(1, 101))
+
+
+def test_evaluation_apps_exist_on_this_machine() -> None:
+    # The eval set is curated for the maintainer laptop: every expected
+    # executable must exist in PATH here, so no prompt asks for an
+    # application that cannot be launched (the missing-app case).
+    rows = load_prompts(PROMPTS_PATH)
+    installed = set(collect_executables())
+    missing = sorted(
+        {name for row in rows for name in row.get("expected_argv0", []) if name not in installed}
+    )
+    assert missing == []
 
 
 def test_fake_provider_scores_well_dry_run() -> None:

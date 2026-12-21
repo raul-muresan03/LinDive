@@ -8,7 +8,7 @@ from src.core.protocol import PlanRequest
 from src.providers.cloud import OpenAICompatibleProvider
 from src.providers.ollama import OllamaProvider
 
-ACTION_JSON = '{"action": "launch", "argv": ["firefox"], "reason": "test"}'
+ACTION_JSON = '{"action": "launch", "argv": ["brave-browser"], "reason": "test"}'
 
 
 def test_ollama_payload_and_parse() -> None:
@@ -29,8 +29,8 @@ def test_ollama_payload_and_parse() -> None:
         )
 
     provider = OllamaProvider(model="gemma4:e2b", transport=httpx.MockTransport(handler))
-    action = provider.plan(PlanRequest(prompt="Open Firefox", executables=("firefox",)))
-    assert action.argv == ("firefox",)
+    action = provider.plan(PlanRequest(prompt="Open Brave", executables=("brave-browser",)))
+    assert action.argv == ("brave-browser",)
     assert seen["model"] == "gemma4:e2b"
     assert seen["format"] == "json"
     assert seen["think"] is False
@@ -56,7 +56,7 @@ def test_cloud_vision_payload_and_parse() -> None:
         transport=httpx.MockTransport(handler),
     )
     action = provider.plan(
-        PlanRequest(prompt="Open Firefox", image_b64="QUJD", executables=("firefox",))
+        PlanRequest(prompt="Open Brave", image_b64="QUJD", executables=("brave-browser",))
     )
     assert action.action == "launch"
     messages = seen["messages"]

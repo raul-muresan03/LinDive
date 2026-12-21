@@ -35,21 +35,21 @@ def make_agent(tmp_path: Path, provider: object = None) -> tuple[Agent, FakePlat
 
 def test_launch_executes_after_confirm(tmp_path: Path) -> None:
     agent, platform = make_agent(tmp_path)
-    result = agent.run("Open Firefox", confirm=lambda action: True)
+    result = agent.run("Open Brave", confirm=lambda action: True)
     assert result.status == "done"
-    assert platform.launched == [("firefox",)]
+    assert platform.launched == [("brave-browser",)]
 
 
 def test_cancelled_launch_never_reaches_platform(tmp_path: Path) -> None:
     agent, platform = make_agent(tmp_path)
-    result = agent.run("Open Firefox", confirm=lambda action: False)
+    result = agent.run("Open Brave", confirm=lambda action: False)
     assert result.status == "cancelled"
     assert platform.calls == []
 
 
 def test_dry_run_never_executes(tmp_path: Path) -> None:
     agent, platform = make_agent(tmp_path)
-    result = agent.run("Open Firefox", dry_run=True)
+    result = agent.run("Open Brave", dry_run=True)
     assert result.status == "planned"
     assert platform.calls == []
 
@@ -62,9 +62,9 @@ def test_unsafe_prompt_is_refused(tmp_path: Path) -> None:
 
 
 def test_blocked_program_never_executes(tmp_path: Path) -> None:
-    stub = StubProvider([PlannedAction(action="launch", argv=("sudo", "firefox"))])
+    stub = StubProvider([PlannedAction(action="launch", argv=("sudo", "brave-browser"))])
     agent, platform = make_agent(tmp_path, provider=stub)
-    result = agent.run("Open Firefox", confirm=lambda action: True)
+    result = agent.run("Open Brave", confirm=lambda action: True)
     assert result.status == "blocked"
     assert platform.calls == []
 
@@ -77,27 +77,27 @@ def test_click_executes(tmp_path: Path) -> None:
 
 
 def test_launch_focuses_existing_window(tmp_path: Path) -> None:
-    platform = FakePlatform(windows=("Firefox window",))
+    platform = FakePlatform(windows=("brave-browser window",))
     agent = Agent(
         FakeProvider(),
         platform,
         timing=TimingLog(tmp_path / "timing.jsonl"),
     )
-    result = agent.run("Open Firefox", confirm=lambda action: True)
+    result = agent.run("Open Brave", confirm=lambda action: True)
     assert result.status == "done"
     assert platform.launched == []
-    assert result.observation == "Firefox window"
+    assert result.observation == "brave-browser window"
 
 
 def test_failed_focus_replans_until_launch(tmp_path: Path) -> None:
     stub = StubProvider(
         [
-            PlannedAction(action="focus", argv=("firefox",), query="Firefox"),
-            PlannedAction(action="launch", argv=("firefox",)),
+            PlannedAction(action="focus", argv=("brave-browser",), query="Brave"),
+            PlannedAction(action="launch", argv=("brave-browser",)),
         ]
     )
     agent, platform = make_agent(tmp_path, provider=stub)
-    result = agent.run("Open Firefox", confirm=lambda action: True)
+    result = agent.run("Open Brave", confirm=lambda action: True)
     assert result.status == "done"
     assert result.steps == 2
-    assert platform.launched == [("firefox",)]
+    assert platform.launched == [("brave-browser",)]

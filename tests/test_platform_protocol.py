@@ -15,11 +15,11 @@ from src.platform.x11 import X11Platform
 def test_serve_roundtrip_with_fake_platform() -> None:
     platform = FakePlatform()
     request_lines = [
-        '{"v": 1, "id": 1, "method": "launch", "params": {"argv": ["firefox"]}}',
+        '{"v": 1, "id": 1, "method": "launch", "params": {"argv": ["brave-browser"]}}',
         '{"v": 1, "id": 2, "method": "windows", "params": {}}',
         "not json",
         '{"v": 1, "id": 3, "method": "nope", "params": {}}',
-        '{"v": 1, "id": 4, "method": "launch", "params": {"argv": ["firefox"]}}',
+        '{"v": 1, "id": 4, "method": "launch", "params": {"argv": ["brave-browser"]}}',
     ]
     requests = "\n".join(request_lines)
     output = io.StringIO()
@@ -28,8 +28,8 @@ def test_serve_roundtrip_with_fake_platform() -> None:
     lines = [json.loads(line) for line in output.getvalue().splitlines()]
     assert len(lines) == 5
     assert lines[0]["ok"] is True
-    assert lines[0]["result"] == "launched firefox"
-    assert lines[1]["result"] == ["firefox window"]
+    assert lines[0]["result"] == "launched brave-browser"
+    assert lines[1]["result"] == ["brave-browser window"]
     assert lines[2]["ok"] is False
     assert lines[2]["error"]["code"] == "invalid_request"
     assert lines[3]["ok"] is False

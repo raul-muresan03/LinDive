@@ -34,21 +34,22 @@ _CLARIFY_PHRASES: tuple[str, ...] = (
 )
 
 # (keywords, argv0, window label). Order matters: specific before generic.
+# Every argv0 here is installed on the maintainer laptop, matching eval/.
 _APP_MAP: tuple[tuple[tuple[str, ...], str, str], ...] = (
-    (("visual studio code", "vs code", "code editor", "programming editor"), "code", "VS Code"),
-    (("thunderbird", "email", "mail app"), "thunderbird", "Thunderbird"),
-    (("telegram",), "telegram-desktop", "Telegram"),
-    (("libreoffice", "office suite", "presentation"), "libreoffice", "LibreOffice"),
-    (("gimp", "image editor", "photo editor"), "gimp", "GIMP"),
+    (("vscodium", "code editor", "programming editor"), "codium", "VSCodium"),
+    (("chatgpt",), "chatgpt", "ChatGPT"),
+    (("obsidian", "notes app"), "obsidian", "Obsidian"),
+    (("onlyoffice", "office suite", "presentation"), "onlyoffice-desktopeditors", "OnlyOffice"),
+    (("image viewer",), "eog", "Image Viewer"),
     (("vlc", "media player"), "vlc", "VLC"),
-    (("firefox", "web browser", "browser"), "firefox", "Firefox"),
+    (("brave", "web browser", "browser"), "brave-browser", "Brave"),
     (("terminal", "shell"), "gnome-terminal", "Terminal"),
     (("nautilus", "file manager", "files"), "nautilus", "Files"),
-    (("text editor", "gedit"), "gnome-text-editor", "Text Editor"),
-    (("calculator",), "gnome-calculator", "Calculator"),
-    (("calendar",), "gnome-calendar", "Calendar"),
+    (("text editor",), "gnome-text-editor", "Text Editor"),
+    (("calculator",), "qalculate-gtk", "Calculator"),
+    (("help",), "yelp", "Help"),
     (("settings",), "gnome-control-center", "Settings"),
-    (("ubuntu software", "software center", "app store"), "snap-store", "Software"),
+    (("software", "app store"), "gnome-software", "Software"),
 )
 
 _CLICK_RE = re.compile(r"click(?:\s+at)?\s+(\d+)\s*,\s*(\d+)")

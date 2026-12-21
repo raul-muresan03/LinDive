@@ -29,7 +29,7 @@ def test_second_run_is_ignored_while_first_runs() -> None:
     root = tk.Tk()
     app = LinDiveApp(root)
     try:
-        app._entry.insert(0, "Open Firefox")
+        app._entry.insert(0, "Open Brave")
         app._fake.set(True)
         app._start_run()
         assert app._running is True
@@ -43,14 +43,14 @@ def test_second_run_is_ignored_while_first_runs() -> None:
 
 
 def test_describe_launch() -> None:
-    action = PlannedAction(action="launch", argv=("firefox",), reason="open it")
-    assert describe_action(action) == "launch firefox (open it)"
+    action = PlannedAction(action="launch", argv=("brave-browser",), reason="open it")
+    assert describe_action(action) == "launch brave-browser (open it)"
 
 
 def test_confirm_gate_blocks_until_answered() -> None:
     events: queue.Queue[tuple[str, object]] = queue.Queue()
     confirm = make_confirm(events)  # type: ignore[arg-type]
-    action = PlannedAction(action="launch", argv=("firefox",))
+    action = PlannedAction(action="launch", argv=("brave-browser",))
     answers: list[bool] = []
     worker = threading.Thread(target=lambda: answers.append(confirm(action)))
     worker.start()
@@ -69,16 +69,16 @@ def test_confirm_gate_blocks_until_answered() -> None:
 def test_run_task_dry_run_logs_plan_and_safety_without_screenshot() -> None:
     events: queue.Queue[tuple[str, object]] = queue.Queue()
     run_task(
-        "Open Firefox",
+        "Open Brave",
         dry_run=True,
         use_fake=True,
         events=events,  # type: ignore[arg-type]
-        executables=("firefox",),
+        executables=("brave-browser",),
         fake_image_b64="QUJD",
     )
     items = _drain(events)
     logs = [str(payload) for kind, payload in items if kind == "log"]
-    assert any("launch firefox" in line for line in logs)
+    assert any("launch brave-browser" in line for line in logs)
     assert any("Safety: allowed" in line for line in logs)
     assert items[-1][0] == "done"
     assert all(kind != "screenshot" for kind, _payload in items)
@@ -102,11 +102,11 @@ def test_run_task_real_confirm_then_screenshot_event() -> None:
     consumer = threading.Thread(target=consume)
     consumer.start()
     run_task(
-        "Open Firefox",
+        "Open Brave",
         dry_run=False,
         use_fake=True,
         events=events,  # type: ignore[arg-type]
-        executables=("firefox",),
+        executables=("brave-browser",),
         fake_image_b64="QUJD",
     )
     consumer.join(timeout=10)
@@ -129,14 +129,14 @@ def test_transcribe_uses_faster_whisper(monkeypatch: object) -> None:
 
         def transcribe(self, path: str) -> tuple[list[SimpleNamespace], None]:
             calls["path"] = path
-            return [SimpleNamespace(text=" Open "), SimpleNamespace(text="Firefox")], None
+            return [SimpleNamespace(text=" Open "), SimpleNamespace(text="Brave")], None
 
     fake_module = types.ModuleType("faster_whisper")
     fake_module.WhisperModel = FakeModel  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "faster_whisper", fake_module)  # type: ignore[attr-defined]
     monkeypatch.setattr("src.app._WHISPER_CACHE", {})  # type: ignore[attr-defined]
 
-    assert transcribe(Path("voice.wav")) == "Open Firefox"
+    assert transcribe(Path("voice.wav")) == "Open Brave"
     assert calls == {
         "model": "base",
         "device": "cpu",
@@ -161,10 +161,10 @@ def test_voice_worker_posts_transcript_and_never_runs() -> None:
         proc,
         Path("ignored.wav"),
         events,  # type: ignore[arg-type]
-        transcribe_fn=lambda path: "Open Firefox",
+        transcribe_fn=lambda path: "Open Brave",
     )
     items = _drain(events)
     assert proc.terminated is True
-    assert ("transcript", "Open Firefox") in items
+    assert ("transcript", "Open Brave") in items
     assert items[-1][0] == "mic_done"
     assert all(kind not in ("confirm", "done", "screenshot") for kind, _payload in items)
