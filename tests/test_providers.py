@@ -16,13 +16,26 @@ def test_ollama_payload_and_parse() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.update(json.loads(request.content.decode("utf-8")))
-        return httpx.Response(200, json={"message": {"content": ACTION_JSON}})
+        return httpx.Response(
+            200,
+            json={
+                "message": {"content": ACTION_JSON},
+                "eval_count": 42,
+                "eval_duration": 1_500_000_000,
+                "prompt_eval_count": 200,
+                "prompt_eval_duration": 500_000_000,
+                "load_duration": 250_000_000,
+            },
+        )
 
     provider = OllamaProvider(model="gemma4:e2b", transport=httpx.MockTransport(handler))
     action = provider.plan(PlanRequest(prompt="Open Firefox", executables=("firefox",)))
     assert action.argv == ("firefox",)
     assert seen["model"] == "gemma4:e2b"
     assert seen["format"] == "json"
+    assert provider.last_metrics["eval_count"] == 42
+    assert provider.last_metrics["eval_duration"] == 1_500_000_000
+    assert provider.last_metrics["load_duration"] == 250_000_000
 
 
 def test_cloud_vision_payload_and_parse() -> None:

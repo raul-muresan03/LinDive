@@ -22,6 +22,9 @@ class OllamaProvider:
         self._base_url = base_url
         self._timeout = timeout
         self._transport = transport
+        # Raw timing/count fields from the last Ollama response, when present:
+        # eval_count, prompt_eval_count, and *_duration values in nanoseconds.
+        self.last_metrics: dict[str, Any] = {}
 
     def plan(self, request: PlanRequest) -> PlannedAction:
         """Ask the local model for the next action as strict JSON."""
@@ -43,6 +46,19 @@ class OllamaProvider:
             response.raise_for_status()
             data = response.json()
 
+        metric_keys = (
+            "total_duration",
+            "load_duration",
+            "prompt_eval_count",
+            "prompt_eval_duration",
+            "eval_count",
+            "eval_duration",
+        )
+        self.last_metrics = {
+            key: data[key]
+            for key in metric_keys
+            if isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool)
+        }
         content = data["message"]["content"]
         if not isinstance(content, str):
             raise TypeError("Ollama response content is not a string")
