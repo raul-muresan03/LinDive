@@ -16,7 +16,7 @@ class PlatformClientError(RuntimeError):
 
 
 class SubprocessPlatformClient:
-    """Executor facade over a spawned platform server (one per CLI session)."""
+    """Executor facade over a spawned platform server (one per session)."""
 
     def __init__(
         self,

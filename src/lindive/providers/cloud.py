@@ -27,7 +27,7 @@ class OpenAICompatibleProvider:
         self._timeout = timeout
         self._transport = transport
         # OpenCode Go requires a stable session id per conversation and a
-        # client User-Agent. One provider instance is one CLI session.
+        # client User-Agent. One provider instance is one session.
         self._session_id = session_id or str(uuid.uuid4())
 
     def plan(self, request: PlanRequest) -> PlannedAction:

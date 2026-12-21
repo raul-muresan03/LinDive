@@ -1,10 +1,10 @@
 # Platform protocol v1
 
-The brain and a platform client are separate processes. The brain spawns the client for one CLI session and talks to it over stdin/stdout using one JSON object per line. Diagnostics go to stderr and to log files, never to stdout.
+The brain and a platform client are separate processes. The brain spawns the client for one session and talks to it over stdin/stdout using one JSON object per line. Diagnostics go to stderr and to log files, never to stdout.
 
 ## Lifecycle
 
-- Spawn per CLI session: the client starts lazily on the first request and exits on stdin EOF.
+- Spawn per session: the client starts lazily on the first request and exits on stdin EOF.
 - A request that times out (30 seconds) or a crashed client ends the session with a clear error. There is no automatic restart in this iteration.
 - The fake platform stays in-process for unit tests. The real X11 client is the subprocess.
 

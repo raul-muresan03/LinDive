@@ -16,12 +16,7 @@ Usage:
 
 ```bash
 uv sync
-ollama pull gemma4:e2b
-uv run lindive --provider ollama --model gemma4:e2b
-uv run lindive --provider fake --platform fake --eval eval/prompts.jsonl --dry-run
 make ci
 ```
-
-Try `--dry-run` first: LinDive shows the planned action and executes nothing.
 
 License: MIT (see `LICENSE`).
