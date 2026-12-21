@@ -13,7 +13,9 @@ import pytest
 
 from src.app import (
     LinDiveApp,
+    _InstantProvider,
     _needs_vision,
+    instant_action,
     describe_action,
     make_confirm,
     run_task,
@@ -69,6 +71,37 @@ def test_warmup_model_reports_ready() -> None:
     assert kind == "log"
     assert "Model ready: test-model" in str(payload)
     assert "planned launch" in str(payload)
+
+
+_CATALOG = (
+    "brave-browser-stable (Brave Web Browser)",
+    "gnome-terminal (Terminal)",
+    "nautilus (Files)",
+)
+
+
+def test_instant_action_matches_catalog_by_name_and_exec() -> None:
+    brave = instant_action("Open Brave", _CATALOG)
+    assert brave is not None and brave.action == "launch"
+    assert brave.argv == ("brave-browser-stable",)
+    terminal = instant_action("Deschide terminalul", _CATALOG)
+    assert terminal is not None and terminal.argv == ("gnome-terminal",)
+
+
+def test_instant_action_scroll_and_history_again() -> None:
+    scroll = instant_action("scroll down", _CATALOG)
+    assert scroll is not None and scroll.action == "scroll" and scroll.y == 3
+    history = "Last request: Open Brave\nLast action: launch brave-browser -> done"
+    again = instant_action("Open it again", _CATALOG, history=history)
+    assert again is not None and again.argv == ("brave-browser",)
+    assert instant_action("Open it again", _CATALOG) is None
+
+
+def test_instant_provider_returns_its_action() -> None:
+    from src.core.protocol import PlannedAction, PlanRequest
+
+    action = PlannedAction(action="launch", argv=("brave-browser",))
+    assert _InstantProvider(action).plan(PlanRequest(prompt="anything")) is action
 
 
 def test_needs_vision_only_for_click_like_tasks() -> None:

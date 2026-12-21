@@ -3,6 +3,7 @@
 import base64
 import os
 import queue
+import re
 import subprocess
 import tempfile
 import threading
@@ -64,12 +65,98 @@ def make_confirm(events: queue.Queue[Event]) -> Callable[[PlannedAction], bool]:
     return confirm
 
 
+def _normalize_text(text: str) -> str:
+    """Lowercase ASCII form, accents stripped, for keyword matching."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+
+
 def _needs_vision(task: str) -> bool:
     """Click-like tasks get a screenshot; plain launches do not need one."""
-    normalized = (
-        unicodedata.normalize("NFKD", task).encode("ascii", "ignore").decode("ascii").lower()
-    )
+    normalized = _normalize_text(task)
     return any(word in normalized for word in ("click", "tap", "button", "apasa", "buton"))
+
+
+class _InstantProvider:
+    """Provider that returns one pre-matched action without a model call."""
+
+    def __init__(self, action: PlannedAction) -> None:
+        self._action = action
+
+    def plan(self, request: PlanRequest) -> PlannedAction:
+        """Return the instant action regardless of the request."""
+        return self._action
+
+
+_OPEN_VERBS: frozenset[str] = frozenset(
+    {
+        "open",
+        "launch",
+        "start",
+        "show",
+        "bring",
+        "deschide",
+        "deschid",
+        "lanseaza",
+        "porneste",
+        "pornesc",
+        "arata",
+    }
+)
+
+
+def instant_action(
+    task: str,
+    catalog: tuple[str, ...],
+    history: str = "",
+) -> PlannedAction | None:
+    """Match obvious commands against the app catalog without a model.
+
+    Covers scroll directions, open/launch of a catalogued app (by
+    executable or display name), and "again" resolved from the last
+    launched executable in the session history. Anything else returns
+    None and the caller falls through to the model planner.
+    """
+    normalized = _normalize_text(task).strip()
+    tokens = re.findall(r"[a-z0-9]+", normalized)
+    if "scroll down" in normalized or "deruleaza in jos" in normalized:
+        return PlannedAction(action="scroll", x=0, y=3, reason="instant scroll")
+    if "scroll up" in normalized or "deruleaza in sus" in normalized:
+        return PlannedAction(action="scroll", x=0, y=-3, reason="instant scroll")
+    if "scroll right" in normalized:
+        return PlannedAction(action="scroll", x=3, y=0, reason="instant scroll")
+    if "scroll left" in normalized:
+        return PlannedAction(action="scroll", x=-3, y=0, reason="instant scroll")
+    if "again" in tokens or "din nou" in normalized:
+        match = re.search(r"Last action: launch (\S+)", history)
+        if match:
+            return PlannedAction(action="launch", argv=(match.group(1),), reason="instant again")
+        return None
+    if not any(token in _OPEN_VERBS for token in tokens):
+        return None
+    best: tuple[int, str] | None = None
+    for entry in catalog:
+        if " (" in entry:
+            executable, display = entry.split(" (", 1)
+            display = display.rstrip(")")
+        else:
+            executable = display = entry
+        exec_lower = executable.lower()
+        name_lower = display.lower()
+        if exec_lower in normalized:
+            score = 3
+        elif name_lower in normalized:
+            score = 2
+        elif any(
+            len(token) >= 4 and (token in name_lower or name_lower in token) for token in tokens
+        ):
+            score = 1
+        else:
+            continue
+        if best is None or score > best[0]:
+            best = (score, executable)
+    if best is None:
+        return None
+    return PlannedAction(action="launch", argv=(best[1],), reason="instant open")
 
 
 def run_task(
@@ -86,11 +173,20 @@ def run_task(
     model: str | None = None,
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue."""
+    entries = (
+        executables
+        if executables is not None
+        else (collect_desktop_apps() or collect_executables())
+    )
+    instant = None if use_fake else instant_action(task, entries, history)
     provider: Provider
     executor: Executor
     if use_fake:
         provider = FakeProvider()
         executor = FakePlatform(image_b64=fake_image_b64)
+    elif instant is not None:
+        provider = _InstantProvider(instant)
+        executor = SubprocessPlatformClient()
     else:
         provider = OllamaProvider(model=model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
         executor = SubprocessPlatformClient()
@@ -103,9 +199,7 @@ def run_task(
         events.put(("log", f"You: {task}"))
         result = agent.run(
             task,
-            executables
-            if executables is not None
-            else (collect_desktop_apps() or collect_executables()),
+            entries,
             dry_run=dry_run,
             confirm=make_confirm(events),
             observation=history,
