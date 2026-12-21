@@ -93,3 +93,7 @@ class FakePlatform:
     def screen_size(self) -> tuple[int, int]:
         """Return the configured fake screen size."""
         return self._screen_size
+
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """Return the fake captured-window geometry (the whole fake screen)."""
+        return (0, 0, *self._screen_size)

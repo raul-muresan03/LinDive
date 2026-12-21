@@ -179,6 +179,9 @@ class _RecordingExecutor:
     def screen_size(self) -> tuple[int, int]:
         return (1920, 1080)
 
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        return (100, 200, 800, 600)
+
 
 def test_scroll_and_hotkey_execute(tmp_path: Path) -> None:
     agent, platform = make_agent(
@@ -214,7 +217,9 @@ def test_click_relative_coords_convert_to_screen_pixels(tmp_path: Path) -> None:
     )
     result = agent.run("Click the middle", confirm=lambda action: True)
     assert result.status == "done"
-    assert executor.clicks == [(960, 270)]
+    # Relative (500,250) inside a window at (100,200) sized 800x600
+    # maps to pixel (100 + 400, 200 + 150), not to full-screen fractions.
+    assert executor.clicks == [(500, 350)]
 
 
 def test_vision_screenshot_is_taken_every_step(tmp_path: Path) -> None:

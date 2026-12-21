@@ -42,6 +42,10 @@ class StubExecutor:
         self.calls.append(("screen_size", ()))
         return (1920, 1080)
 
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        self.calls.append(("window_geometry", ()))
+        return (0, 0, 1920, 1080)
+
     def scroll(self, delta_x: int, delta_y: int) -> str:
         self.calls.append(("scroll", (delta_x, delta_y)))
         return f"scrolled {delta_x},{delta_y}"
@@ -219,7 +223,7 @@ def test_click_type_focus_reach_executor() -> None:
     assert _content_text(responses[2]) == "focused window: Terminal"
     assert _content_text(responses[3]) == "1920x1080"
     assert executor.calls == [
-        ("screen_size", ()),
+        ("window_geometry", ()),
         ("click", (19, 22)),
         ("type_text", ("hello",)),
         ("focus", ("Terminal",)),

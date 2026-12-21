@@ -204,3 +204,7 @@ class WaylandPlatform:
     def screen_size(self) -> tuple[int, int]:
         """Return the last screenshot size, or a 1920x1080 default."""
         return self._last_screenshot_size or _DEFAULT_SCREEN_SIZE
+
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """Grim captures the whole output set, so the frame is the screen."""
+        return (0, 0, *self.screen_size())

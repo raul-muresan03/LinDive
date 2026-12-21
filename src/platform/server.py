@@ -81,6 +81,9 @@ def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object
     if method == "screen_size":
         width, height = executor.screen_size()
         return [width, height]
+    if method == "window_geometry":
+        win_x, win_y, win_w, win_h = executor.window_geometry()
+        return [win_x, win_y, win_w, win_h]
     raise _InvalidRequest(f"unknown method: {method}")
 
 

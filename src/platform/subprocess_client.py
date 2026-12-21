@@ -145,6 +145,20 @@ class SubprocessPlatformClient:
             raise PlatformClientError("screen_size result is not a pair of positive ints")
         return (result[0], result[1])
 
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """Request the captured-window geometry from the platform process."""
+        result = self._request("window_geometry", {})
+        if (
+            not isinstance(result, list)
+            or len(result) != 4
+            or not all(type(item) is int for item in result)
+            or result[2] <= 0
+            or result[3] <= 0
+        ):
+            self._mark_broken()
+            raise PlatformClientError("window_geometry result is not [x, y, w, h] ints")
+        return (result[0], result[1], result[2], result[3])
+
     def _expect_str(self, result: Any, method: str) -> str:
         if not isinstance(result, str):
             self._mark_broken()

@@ -65,6 +65,10 @@ class Executor(Protocol):
         """Return the screen size in pixels, used to scale relative clicks."""
         ...
 
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """Return the captured window geometry (x, y, width, height)."""
+        ...
+
 
 @dataclass(frozen=True)
 class AgentResult:
@@ -298,9 +302,9 @@ class Agent:
         if action.action == "click":
             if action.x is None or action.y is None:
                 raise RuntimeError("click without coordinates reached the executor")
-            width, height = self._screen_size()
-            pixel_x = min(width - 1, max(0, round(action.x / 1000 * width)))
-            pixel_y = min(height - 1, max(0, round(action.y / 1000 * height)))
+            win_x, win_y, win_w, win_h = self._window_geometry()
+            pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + action.x / 1000 * win_w)))
+            pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + action.y / 1000 * win_h)))
             return self._executor.click(pixel_x, pixel_y)
         if action.action == "click_by_name":
             if not action.query:
@@ -318,6 +322,18 @@ class Agent:
                 raise RuntimeError("hotkey without keys reached the executor")
             return self._executor.hotkey(keys)
         raise RuntimeError(f"unexecutable action reached the executor: {action.action}")
+
+    def _window_geometry(self) -> tuple[int, int, int, int]:
+        """Captured-window geometry, falling back to the full screen."""
+        method = getattr(self._executor, "window_geometry", None)
+        if callable(method):
+            try:
+                win_x, win_y, win_w, win_h = method()
+                if win_w > 0 and win_h > 0:
+                    return int(win_x), int(win_y), int(win_w), int(win_h)
+            except Exception:  # noqa: BLE001 - fall back to the full screen frame
+                return (0, 0, *self._screen_size())
+        return (0, 0, *self._screen_size())
 
     def _screen_size(self) -> tuple[int, int]:
         """Executor screen size, falling back to a 1000x1000 relative frame."""

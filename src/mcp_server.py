@@ -43,6 +43,10 @@ class PlatformExecutor(Protocol):
         """Return the screen size in pixels."""
         ...
 
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """Return the captured window geometry (x, y, width, height)."""
+        ...
+
     def scroll(self, delta_x: int, delta_y: int) -> str:
         """Scroll by delta pixels and return an observation string."""
         ...
@@ -206,9 +210,9 @@ def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> d
             decision = check_action(action)
             if not decision.allowed:
                 return _error_result(decision.reason)
-            width, height = executor.screen_size()
-            pixel_x = min(width - 1, max(0, round(x / 1000 * width)))  # type: ignore[operator]
-            pixel_y = min(height - 1, max(0, round(y / 1000 * height)))  # type: ignore[operator]
+            win_x, win_y, win_w, win_h = executor.window_geometry()
+            pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + x / 1000 * win_w)))  # type: ignore[operator]
+            pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + y / 1000 * win_h)))  # type: ignore[operator]
             return _text_result(executor.click(pixel_x, pixel_y))
         if name == "type":
             text = arguments.get("text")

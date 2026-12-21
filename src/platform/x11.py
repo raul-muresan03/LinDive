@@ -189,6 +189,24 @@ class X11Platform:
         self._screen_size_cache = (int(parts[0]), int(parts[1]))
         return self._screen_size_cache
 
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """Return the active window geometry (x, y, width, height) via xdotool."""
+        active = self._active_window_id()
+        if active is None:
+            width, height = self.screen_size()
+            return (0, 0, width, height)
+        output = self._run_checked(["xdotool", "getwindowgeometry", active])
+        position = re.search(r"Position: (\d+),(\d+)", output)
+        geometry = re.search(r"Geometry: (\d+)x(\d+)", output)
+        if not position or not geometry:
+            raise RuntimeError(f"unexpected window geometry: {output!r}")
+        return (
+            int(position.group(1)),
+            int(position.group(2)),
+            int(geometry.group(1)),
+            int(geometry.group(2)),
+        )
+
     def _active_window_id(self) -> str | None:
         try:
             output = self._run_checked(["xdotool", "getactivewindow"]).strip()
