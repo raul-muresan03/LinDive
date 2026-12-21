@@ -14,6 +14,7 @@ import pytest
 from src.app import (
     LinDiveApp,
     _InstantProvider,
+    _marker_box,
     _needs_vision,
     instant_action,
     describe_action,
@@ -109,6 +110,13 @@ def test_needs_vision_only_for_click_like_tasks() -> None:
     assert _needs_vision("Apasa butonul OK") is True
     assert _needs_vision("Open Brave") is False
     assert _needs_vision("Deschide terminalul") is False
+
+
+def test_marker_box_scales_relative_coords_to_canvas() -> None:
+    # x=500/1000 across a 640px canvas -> center 320; y=250/1000 of 360 -> 90.
+    assert _marker_box(500, 250, 1280, 720, 640, 360) == (306, 76, 334, 104)
+    # Center clamps at the edges instead of going negative.
+    assert _marker_box(0, 0, 1280, 720, 640, 360) == (0, 0, 14, 14)
 
 
 def test_describe_launch() -> None:

@@ -22,6 +22,7 @@ from src.core.safety import check_action
 from src.core.timing import TimingLog
 from src.platform.fake import FakePlatform
 from src.platform.subprocess_client import SubprocessPlatformClient
+from src.platform.x11 import X11Platform
 from src.providers.base import Provider
 from src.providers.fake import FakeProvider
 from src.providers.ollama import OllamaProvider
@@ -46,6 +47,21 @@ def describe_action(action: PlannedAction) -> str:
     else:
         summary = action.action
     return f"{summary} ({action.reason})" if action.reason else summary
+
+
+def _marker_box(
+    x: int, y: int, image_w: int, image_h: int, canvas_w: int, canvas_h: int
+) -> tuple[int, int, int, int]:
+    """Rectangle (in canvas pixels) marking a relative 0-1000 click point."""
+    center_x = round(x / 1000 * canvas_w)
+    center_y = round(y / 1000 * canvas_h)
+    radius = 14
+    return (
+        max(0, center_x - radius),
+        max(0, center_y - radius),
+        center_x + radius,
+        center_y + radius,
+    )
 
 
 def make_confirm(events: queue.Queue[Event]) -> Callable[[PlannedAction], bool]:
@@ -337,6 +353,7 @@ class LinDiveApp:
         self._running = False
         self._pending: tuple[threading.Event, dict[str, bool]] | None = None
         self._photo: tk.PhotoImage | None = None
+        self._marker_photo: tk.PhotoImage | None = None
         self._recording_proc: subprocess.Popen[bytes] | None = None
         self._recording_path: Path | None = None
 
@@ -509,6 +526,35 @@ class LinDiveApp:
         self._photo = photo
         self._shot_label.configure(image=photo, text="")
 
+    def _show_marker(self, dialog: tk.Toplevel, action: PlannedAction) -> None:
+        """Draw the planned click point on a fresh screenshot in the dialog."""
+        try:
+            shot = X11Platform().screenshot_b64()
+        except Exception:  # noqa: BLE001 - marker is a nicety, never block confirmation
+            return
+        if not shot:
+            return
+        photo = tk.PhotoImage(data=base64.b64decode(shot))
+        original_w, original_h = photo.width(), photo.height()
+        factor = 1
+        while photo.width() // factor > 640:
+            factor += 1
+        if factor > 1:
+            photo = photo.subsample(factor, factor)
+        self._marker_photo = photo
+        canvas = tk.Canvas(dialog, width=photo.width(), height=photo.height(), highlightthickness=0)
+        canvas.pack(padx=12, pady=(0, 6))
+        canvas.create_image(0, 0, anchor="nw", image=photo)
+        box = _marker_box(
+            action.x or 0,
+            action.y or 0,
+            original_w,
+            original_h,
+            photo.width(),
+            photo.height(),
+        )
+        canvas.create_rectangle(*box, outline="red", width=3)
+
     def _ask_confirm(self, payload: Any) -> None:
         action, done, holder = payload
         self._pending = (done, holder)
@@ -528,6 +574,8 @@ class LinDiveApp:
             wraplength=420,
             justify="left",
         ).pack(padx=12, pady=12)
+        if action.action == "click" and action.x is not None and action.y is not None:
+            self._show_marker(dialog, action)
         buttons = tk.Frame(dialog)
         buttons.pack(pady=(0, 12))
         tk.Button(buttons, text="Cancel", command=lambda: self._answer(False, dialog)).pack(
