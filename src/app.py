@@ -86,6 +86,89 @@ def _marker_box(
     )
 
 
+CURSOR_SIZE = 64
+CURSOR_TIP = (24, 24)
+
+
+def cursor_trail_points(
+    start: tuple[int, int], target: tuple[int, int], steps: int = 18
+) -> list[tuple[int, int]]:
+    """Straight-line points from start to target, both ends included."""
+    steps = max(1, steps)
+    return [
+        (
+            round(start[0] + (target[0] - start[0]) * index / steps),
+            round(start[1] + (target[1] - start[1]) * index / steps),
+        )
+        for index in range(steps + 1)
+    ]
+
+
+_CURSOR_HELPER_PATH = Path(__file__).parent / "platform" / "cursor_overlay.py"
+
+
+def cursor_overlay_command(
+    start: tuple[int, int], target: tuple[int, int]
+) -> tuple[list[str], str]:
+    """System-python Qt helper argv plus JSON payload for one cursor glide."""
+    payload = json.dumps(
+        {
+            "points": [list(point) for point in cursor_trail_points(start, target)],
+            "tip": list(CURSOR_TIP),
+            "size": CURSOR_SIZE,
+        }
+    )
+    return ["/usr/bin/python3", str(_CURSOR_HELPER_PATH)], payload
+
+
+def _run_cursor_overlay(start: tuple[int, int], target: tuple[int, int]) -> None:
+    """Play one cursor glide via the Qt helper; silent no-op on any failure."""
+    try:
+        argv, payload = cursor_overlay_command(start, target)
+        subprocess.run(
+            argv,
+            input=payload,
+            text=True,
+            timeout=10,
+            check=False,
+            capture_output=True,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+
+
+def _pointer_position() -> tuple[int, int] | None:
+    """Current real pointer position via xdotool, or None when unavailable."""
+    try:
+        output = subprocess.run(
+            ["xdotool", "getmouselocation", "--shell"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    x_match = re.search(r"^X=(-?\d+)$", output, re.MULTILINE)
+    y_match = re.search(r"^Y=(-?\d+)$", output, re.MULTILINE)
+    if x_match and y_match:
+        return (int(x_match.group(1)), int(y_match.group(1)))
+    return None
+
+
+def animate_agent_cursor(root: tk.Misc, start: tuple[int, int], target: tuple[int, int]) -> None:
+    """Glide a software agent cursor from start to target, pulse, remove it.
+
+    Rendering lives in a small Qt helper under system python: Tk alpha is
+    ignored on this X11 build, and both XShape and a copied-background
+    Tk patch left a visible square live. The helper draws the arrow from
+    code (no image asset), is click-through, and never moves the user's
+    real pointer. Any helper failure skips the glide silently. ``root``
+    is kept for call-site compatibility; the helper owns its own window.
+    """
+    _run_cursor_overlay(start, target)
+
+
 def make_confirm(events: queue.Queue[Event]) -> Callable[[PlannedAction], bool]:
     """Confirmation callback for the agent worker thread.
 
@@ -120,6 +203,7 @@ def doctor_lines() -> list[str]:
         ("xdotool", "xdotool"),
         ("arecord", "alsa-utils"),
         ("convert", "imagemagick"),
+        ("xwininfo", "x11-utils"),
     ):
         found = shutil.which(tool)
         lines.append(f"{tool}: {found or f'MISSING (sudo nala install {package})'}")
@@ -255,8 +339,15 @@ def run_task(
     use_vision: bool | None = None,
     model: str | None = None,
     cancel_holder: dict[str, Any] | None = None,
+    executor: Executor | None = None,
 ) -> None:
-    """Run one task on a worker thread. All UI updates go through the queue."""
+    """Run one task on a worker thread. All UI updates go through the queue.
+
+    A caller-passed executor is reused across runs and never closed here
+    (the GUI passes one persistent client so the platform session keeps
+    its target-window binding between prompts); a locally created one is
+    closed at the end of the run.
+    """
     entries = (
         executables
         if executables is not None
@@ -264,8 +355,13 @@ def run_task(
     )
     instant = None if use_fake else instant_action(task, entries, history)
     provider: Provider
-    executor: Executor
-    if use_fake:
+    owns_executor = executor is None
+    if executor is not None:
+        if instant is not None:
+            provider = _InstantProvider(instant)
+        else:
+            provider = OllamaProvider(model=model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
+    elif use_fake:
         provider = FakeProvider()
         executor = FakePlatform(image_b64=fake_image_b64)
     elif instant is not None:
@@ -311,6 +407,7 @@ def run_task(
                     "action": describe_action(result.action)
                     if result.action is not None
                     else result.status,
+                    "action_kind": result.action.action if result.action is not None else None,
                 },
             )
         )
@@ -321,7 +418,7 @@ def run_task(
     except Exception as exc:  # noqa: BLE001 - worker boundary: failures become log events
         events.put(("log", f"Error: {exc}"))
     finally:
-        if isinstance(executor, SubprocessPlatformClient):
+        if owns_executor and isinstance(executor, SubprocessPlatformClient):
             executor.close()
         events.put(("done", None))
 
@@ -495,10 +592,14 @@ class LinDiveApp:
         self._events: queue.Queue[Event] = queue.Queue()
         self._timing = TimingLog(Path(".lindive") / "timing.jsonl")
         self._cancel_holder: dict[str, Any] = {}
+        # One platform session for the window lifetime: its target-window
+        # binding survives between prompts (open Calculator, then click).
+        self._session_executor: SubprocessPlatformClient | None = None
         self._confirm_dialog: tk.Toplevel | None = None
         self._last_context = ""
         self._running = False
         self._pending: tuple[threading.Event, dict[str, bool]] | None = None
+        self._pending_action: PlannedAction | None = None
         self._photo: tk.PhotoImage | None = None
         self._marker_photo: tk.PhotoImage | None = None
         self._recording_proc: subprocess.Popen[bytes] | None = None
@@ -688,6 +789,13 @@ class LinDiveApp:
         self._running = True
         self._cancel_holder = {}
         self._run_button.configure(state="disabled")
+        session_executor: SubprocessPlatformClient | None = None
+        if not self._fake.get():
+            if self._session_executor is None:
+                self._session_executor = SubprocessPlatformClient()
+            if self._session_executor.broken:
+                self._session_executor.reopen()
+            session_executor = self._session_executor
         threading.Thread(
             target=run_task,
             kwargs={
@@ -699,6 +807,7 @@ class LinDiveApp:
                 "history": self._last_context,
                 "model": self._model_var.get(),
                 "cancel_holder": self._cancel_holder,
+                "executor": session_executor,
             },
             daemon=True,
         ).start()
@@ -743,9 +852,12 @@ class LinDiveApp:
             self._timing.record("ui_screenshot", {"chars": len(str(payload))})
             self._show_screenshot(str(payload))
         elif kind == "result":
+            # Previous click coordinates must not anchor the next grounding
+            # decision; session memory keeps the task reference, not points.
+            history_action = "click" if payload.get("action_kind") == "click" else payload["action"]
             self._last_context = (
                 f"Last request: {payload['task']}\n"
-                f"Last action: {payload['action']} -> {payload['status']}"
+                f"Last action: {history_action} -> {payload['status']}"
             )
             self._timing.record("session_memory_set", {"chars": len(self._last_context)})
             if self._speak.get():
@@ -787,10 +899,27 @@ class LinDiveApp:
         self._photo = photo
         self._shot_label.configure(image=photo, text="")
 
+    def _dialog_executor(self) -> Executor | None:
+        """Executor bound to the target window for dialog-time captures.
+
+        The session executor (via the worker's cancel holder) already
+        knows the target window; a fresh platform here would capture
+        whichever window happens to be active under the dialog.
+        """
+        executor = self._cancel_holder.get("executor")
+        if executor is not None:
+            return executor
+        return self._session_executor
+
     def _show_marker(self, dialog: tk.Toplevel, action: PlannedAction) -> None:
         """Draw the planned click point on a fresh screenshot in the dialog."""
         try:
-            shot = X11Platform().screenshot_b64()
+            dialog_executor = self._dialog_executor()
+            shot = (
+                dialog_executor.screenshot_b64()
+                if dialog_executor is not None
+                else X11Platform().screenshot_b64()
+            )
         except Exception:  # noqa: BLE001 - marker is a nicety, never block confirmation
             return
         if not shot:
@@ -819,6 +948,7 @@ class LinDiveApp:
     def _ask_confirm(self, payload: Any) -> None:
         action, done, holder = payload
         self._pending = (done, holder)
+        self._pending_action = action
         self._timing.record(
             "confirm_shown", {"action": action.action, "executable": action.executable}
         )
@@ -854,16 +984,53 @@ class LinDiveApp:
         dialog.protocol("WM_DELETE_WINDOW", lambda: self._answer(False, dialog))
         dialog.focus_set()
 
+    def _animate_to_click(self, action: PlannedAction) -> None:
+        """Glide the software agent cursor to the approved click target.
+
+        Runs on the UI thread while the worker is still blocked in
+        confirm(), so the real click lands only after the glide. Best
+        effort: any failure here never blocks execution.
+        """
+        try:
+            dialog_executor = self._dialog_executor()
+            geometry_source = dialog_executor if dialog_executor is not None else X11Platform()
+            win_x, win_y, win_w, win_h = geometry_source.window_geometry()
+            pixel_x = min(
+                win_x + win_w - 1, max(win_x, round(win_x + (action.x or 0) / 1000 * win_w))
+            )
+            pixel_y = min(
+                win_y + win_h - 1, max(win_y, round(win_y + (action.y or 0) / 1000 * win_h))
+            )
+            start = _pointer_position() or (win_x, win_y)
+            animate_agent_cursor(self._root, start, (pixel_x, pixel_y))
+            self._timing.record("cursor_animation", {"x": pixel_x, "y": pixel_y})
+        except Exception as exc:  # noqa: BLE001 - the glide is a nicety, never block the click
+            self._timing.record(
+                "cursor_animation_failed",
+                {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+            )
+            return
+
     def _answer(self, ok: bool, dialog: tk.Toplevel) -> None:
+        action = self._pending_action
+        self._pending_action = None
+        dialog.destroy()
+        self._confirm_dialog = None
+        self._timing.record("confirm_answer", {"ok": ok})
+        self._append_log(f"Confirm: {'execute' if ok else 'cancelled'}")
+        if (
+            ok
+            and action is not None
+            and action.action == "click"
+            and action.x is not None
+            and action.y is not None
+        ):
+            self._animate_to_click(action)
         if self._pending is not None:
             done, holder = self._pending
             holder["ok"] = ok
             done.set()
             self._pending = None
-        dialog.destroy()
-        self._confirm_dialog = None
-        self._timing.record("confirm_answer", {"ok": ok})
-        self._append_log(f"Confirm: {'execute' if ok else 'cancelled'}")
 
     def _cancel_current(self) -> None:
         """Esc: cancel a pending confirmation, else close the worker executor."""
@@ -936,6 +1103,9 @@ class LinDiveApp:
             holder["ok"] = False
             done.set()
             self._pending = None
+        if self._session_executor is not None:
+            self._session_executor.close()
+            self._session_executor = None
         self._timing.record("app_close", {})
         self._root.destroy()
 

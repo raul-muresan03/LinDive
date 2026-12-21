@@ -1,5 +1,6 @@
 """Desktop shell worker tests: queue events, confirmation gate, screenshot flow."""
 
+import json
 import os
 import queue
 import sys
@@ -20,6 +21,8 @@ from src.app import (
     _InstantProvider,
     _marker_box,
     _needs_vision,
+    cursor_overlay_command,
+    cursor_trail_points,
     describe_action,
     doctor_lines,
     instant_action,
@@ -31,6 +34,9 @@ from src.app import (
     warmup_model,
 )
 from src.core.protocol import PlannedAction
+from src.platform.cursor_overlay import parse_points
+from src.platform.fake import FakePlatform
+from src.platform.subprocess_client import SubprocessPlatformClient
 from src.providers.fake import FakeProvider
 
 
@@ -89,7 +95,79 @@ def test_doctor_lines_report_tools_and_ollama(monkeypatch: object) -> None:
     joined = "\n".join(lines)
     assert "wmctrl: /usr/bin/wmctrl" in joined
     assert "xdotool: MISSING" in joined
+    assert "xwininfo: MISSING" in joined
     assert "Ollama: reachable (2 models)" in joined
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_result_history_omits_click_coordinates() -> None:
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    try:
+        app._handle(
+            "result",
+            {
+                "task": "Click the 5 button",
+                "status": "done",
+                "action": "click at 690,754",
+                "action_kind": "click",
+            },
+        )
+        assert app._last_context == "Last request: Click the 5 button\nLast action: click -> done"
+    finally:
+        root.destroy()
+
+
+def test_run_task_uses_passed_executor() -> None:
+    events: queue.Queue[tuple[str, object]] = queue.Queue()
+    fake = FakePlatform()
+    thread = threading.Thread(
+        target=run_task,
+        kwargs={
+            "task": "Open Brave",
+            "dry_run": False,
+            "use_fake": False,
+            "events": events,
+            "executables": ("brave-browser",),
+            "executor": fake,
+        },
+        daemon=True,
+    )
+    thread.start()
+    drained: list[tuple[str, object]] = []
+    while True:
+        try:
+            kind, payload = events.get(timeout=10)
+        except queue.Empty:
+            break
+        drained.append((kind, payload))
+        if kind == "confirm":
+            _action, done, holder = payload  # type: ignore[misc]
+            holder["ok"] = True
+            done.set()
+        if kind == "done":
+            break
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert ("launch", ("brave-browser",)) in fake.calls
+    assert ("done", None) in drained
+
+
+def test_run_task_does_not_close_passed_client() -> None:
+    events: queue.Queue[tuple[str, object]] = queue.Queue()
+    client = SubprocessPlatformClient()
+    try:
+        run_task(
+            "Open Brave",
+            dry_run=True,
+            use_fake=False,
+            events=events,
+            executables=("brave-browser",),
+            executor=client,
+        )
+        assert not client.broken
+    finally:
+        client.close()
 
 
 def test_speak_uses_espeak_when_present(monkeypatch: object) -> None:
@@ -186,6 +264,35 @@ def test_marker_box_scales_relative_coords_to_canvas() -> None:
     assert _marker_box(500, 250, 1280, 720, 640, 360) == (306, 76, 334, 104)
     # Center clamps at the edges instead of going negative.
     assert _marker_box(0, 0, 1280, 720, 640, 360) == (0, 0, 14, 14)
+
+
+def test_cursor_trail_points_interpolate_start_to_target() -> None:
+    assert cursor_trail_points((0, 0), (100, 50), steps=2) == [(0, 0), (50, 25), (100, 50)]
+    points = cursor_trail_points((10, 20), (110, 70), steps=4)
+    assert points[0] == (10, 20)
+    assert points[-1] == (110, 70)
+    assert len(points) == 5
+
+
+def test_cursor_trail_points_same_start_and_target() -> None:
+    assert cursor_trail_points((7, 7), (7, 7), steps=3) == [(7, 7)] * 4
+
+
+def test_cursor_overlay_command_shape() -> None:
+    argv, payload = cursor_overlay_command((0, 0), (100, 50))
+    assert argv[0] == "/usr/bin/python3"
+    assert argv[1].endswith("/platform/cursor_overlay.py")
+    data = json.loads(payload)
+    assert data["points"] == [list(point) for point in cursor_trail_points((0, 0), (100, 50))]
+    assert data["tip"] == [24, 24]
+    assert data["size"] == 64
+
+
+def test_cursor_overlay_parse_points() -> None:
+    points, tip, size = parse_points('{"points": [[1, 2], [3, 4]], "tip": [24, 24], "size": 64}')
+    assert points == [(1, 2), (3, 4)]
+    assert tip == (24, 24)
+    assert size == 64
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
@@ -305,6 +412,7 @@ def test_run_task_dry_run_logs_plan_and_safety_without_screenshot() -> None:
             "task": "Open Brave",
             "status": "planned",
             "action": "launch brave-browser (fake provider mapping)",
+            "action_kind": "launch",
         }
     ]
     assert items[-1][0] == "done"

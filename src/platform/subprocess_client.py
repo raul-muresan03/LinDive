@@ -5,6 +5,7 @@ import os
 import select
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -34,6 +35,9 @@ class SubprocessPlatformClient:
         self._started = False
         self._buffer = bytearray()
         self._stderr_handle: BinaryIO | None = None
+        # The GUI thread may ask for marker/geometry while the worker is
+        # blocked in confirm(); serialize the pipe so replies cannot cross.
+        self._request_lock = threading.Lock()
 
     @property
     def broken(self) -> bool:
@@ -72,6 +76,23 @@ class SubprocessPlatformClient:
             process.kill()
             process.wait(timeout=5)
         self._close_stderr()
+
+    def reopen(self) -> None:
+        """Reset after close() so the next request spawns a fresh server.
+
+        A still-running server is kept as-is: reopening is only for a
+        closed or broken session (for example after an Esc cancel closed
+        the persistent GUI executor).
+        """
+        with self._request_lock:
+            if self._process is not None and self._process.poll() is None:
+                return
+            self._close_stderr()
+            self._process = None
+            self._next_id = 1
+            self._broken = False
+            self._started = False
+            self._buffer = bytearray()
 
     def _close_stderr(self) -> None:
         if self._stderr_handle is not None:
@@ -224,6 +245,10 @@ class SubprocessPlatformClient:
         return line.decode("utf-8").strip()
 
     def _request(self, method: str, params: dict[str, Any]) -> Any:
+        with self._request_lock:
+            return self._request_locked(method, params)
+
+    def _request_locked(self, method: str, params: dict[str, Any]) -> Any:
         process = self._ensure_started()
         request_id = self._next_id
         self._next_id += 1
