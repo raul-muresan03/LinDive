@@ -191,6 +191,56 @@ def test_window_entries_retries_after_badwindow(monkeypatch: pytest.MonkeyPatch)
     assert len(attempts) == 2
 
 
+XWININFO_SAMPLE = (
+    'xwininfo: Window id: 48234505 ("Qalculate!")\n'
+    "  Absolute upper-left X:  50\n"
+    "  Absolute upper-left Y:  119\n"
+    "  Relative upper-left X:  14\n"
+    "  Relative upper-left Y:  49\n"
+    "  Width: 782\n"
+    "  Height: 535\n"
+    "  Border width: 0\n"
+)
+
+XDOTOOL_GEOMETRY_SAMPLE = "Window 48234505\n  Position: 64,168 (screen: 0)\n  Geometry: 782x535\n"
+
+
+def test_window_geometry_uses_xwininfo_absolute_position(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform = X11Platform()
+
+    def fake_run_checked(args: list[str], timeout: float = 15.0) -> str:
+        if args[:2] == ["xdotool", "getactivewindow"]:
+            return "48234505\n"
+        if args[0] == "xwininfo":
+            return XWININFO_SAMPLE
+        if args[:2] == ["xdotool", "getwindowgeometry"]:
+            return XDOTOOL_GEOMETRY_SAMPLE
+        raise AssertionError(f"unexpected args {args}")
+
+    monkeypatch.setattr(platform, "_run_checked", fake_run_checked)
+    assert platform.window_geometry() == (50, 119, 782, 535)
+
+
+def test_window_geometry_falls_back_to_xdotool_without_xwininfo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform = X11Platform()
+
+    def fake_run_checked(args: list[str], timeout: float = 15.0) -> str:
+        if args[:2] == ["xdotool", "getactivewindow"]:
+            return "48234505\n"
+        if args[0] == "xwininfo":
+            raise FileNotFoundError("xwininfo")
+        if args[:2] == ["xdotool", "getwindowgeometry"]:
+            return XDOTOOL_GEOMETRY_SAMPLE
+        raise AssertionError(f"unexpected args {args}")
+
+    monkeypatch.setattr(platform, "_run_checked", fake_run_checked)
+    assert platform.window_geometry() == (64, 168, 782, 535)
+
+
 def test_find_window_matches_reverse_dns_class(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = X11Platform()
     monkeypatch.setattr(platform, "_window_entries", lambda: [("org.gnome.Nautilus", "Home")])

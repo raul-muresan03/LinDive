@@ -209,11 +209,33 @@ class X11Platform:
         return self._screen_size_cache
 
     def window_geometry(self) -> tuple[int, int, int, int]:
-        """Return the active window geometry (x, y, width, height) via xdotool."""
+        """Return the active window geometry (x, y, width, height).
+
+        Screenshots capture the client area, so the origin must be the
+        client's absolute position. xdotool and wmctrl report a position
+        offset by the frame extents (observed +14,+49 on Qalculate, which
+        shifted vision clicks one button row down); xwininfo reports the
+        true client origin. Fall back to xdotool when xwininfo is absent.
+        """
         active = self._active_window_id()
         if active is None:
             width, height = self.screen_size()
             return (0, 0, width, height)
+        try:
+            info = self._run_checked(["xwininfo", "-id", active])
+            abs_x = re.search(r"Absolute upper-left X:\s*(-?\d+)", info)
+            abs_y = re.search(r"Absolute upper-left Y:\s*(-?\d+)", info)
+            width_match = re.search(r"^\s*Width:\s*(\d+)", info, re.MULTILINE)
+            height_match = re.search(r"^\s*Height:\s*(\d+)", info, re.MULTILINE)
+            if abs_x and abs_y and width_match and height_match:
+                return (
+                    int(abs_x.group(1)),
+                    int(abs_y.group(1)),
+                    int(width_match.group(1)),
+                    int(height_match.group(1)),
+                )
+        except (OSError, RuntimeError):
+            pass
         output = self._run_checked(["xdotool", "getwindowgeometry", active])
         position = re.search(r"Position: (\d+),(\d+)", output)
         geometry = re.search(r"Geometry: (\d+)x(\d+)", output)
