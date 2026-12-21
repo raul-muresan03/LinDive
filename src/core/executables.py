@@ -58,9 +58,9 @@ def _desktop_entry(path: Path) -> tuple[str, str] | None:
             name = stripped[5:].strip()
         elif stripped.startswith("Exec="):
             exec_value = stripped[5:].strip()
-        elif stripped == "NoDisplay=true":
-            return None
-        elif stripped.startswith("Type=") and stripped[5:].strip() != "Application":
+        elif stripped == "NoDisplay=true" or (
+            stripped.startswith("Type=") and stripped[5:].strip() != "Application"
+        ):
             return None
     if not name or not exec_value:
         return None
@@ -104,6 +104,6 @@ def collect_desktop_apps(
             if resolvable:
                 by_executable.setdefault(executable, name)
     return tuple(
-        f"{name} ({executable})"
+        f"{executable} ({name})"
         for executable, name in sorted(by_executable.items(), key=lambda item: item[1].lower())
     )

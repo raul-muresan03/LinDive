@@ -30,4 +30,4 @@ def test_collect_desktop_apps(tmp_path: Path) -> None:
         "[Desktop Entry]\nName=Missing App\nExec=no-such-binary-lindive-test\n",
         encoding="utf-8",
     )
-    assert collect_desktop_apps([tmp_path]) == ("Brave Web Browser (sh)",)
+    assert collect_desktop_apps([tmp_path]) == ("sh (Brave Web Browser)",)

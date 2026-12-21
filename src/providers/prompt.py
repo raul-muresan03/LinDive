@@ -28,7 +28,7 @@ def build_user_prompt(request: PlanRequest) -> str:
     parts: list[str] = []
     if request.executables:
         joined = ", ".join(request.executables)
-        parts.append(f"Installed desktop applications (name (executable)): {joined}")
+        parts.append(f"Installed desktop applications (executable (name)): {joined}")
     parts.append(f"Request: {request.prompt}")
     if request.observation:
         parts.append(f"Observation from previous step: {request.observation}")
