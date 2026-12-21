@@ -35,6 +35,12 @@ def test_second_run_is_ignored_while_first_runs() -> None:
         assert app._running is True
         app._start_run()
         assert app._running is True
+        app._handle(
+            "result",
+            {"task": "Open Brave", "status": "done", "action": "launch brave-browser"},
+        )
+        assert "Last request: Open Brave" in app._last_context
+        assert "launch brave-browser -> done" in app._last_context
     finally:
         try:
             app._close()
@@ -80,6 +86,14 @@ def test_run_task_dry_run_logs_plan_and_safety_without_screenshot() -> None:
     logs = [str(payload) for kind, payload in items if kind == "log"]
     assert any("launch brave-browser" in line for line in logs)
     assert any("Safety: allowed" in line for line in logs)
+    result_events = [payload for kind, payload in items if kind == "result"]
+    assert result_events == [
+        {
+            "task": "Open Brave",
+            "status": "planned",
+            "action": "launch brave-browser (fake provider mapping)",
+        }
+    ]
     assert items[-1][0] == "done"
     assert all(kind != "screenshot" for kind, _payload in items)
 

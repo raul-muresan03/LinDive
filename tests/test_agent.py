@@ -14,9 +14,11 @@ class StubProvider:
 
     def __init__(self, actions: list[PlannedAction]) -> None:
         self._actions = list(actions)
+        self.requests: list[PlanRequest] = []
 
     def plan(self, request: PlanRequest) -> PlannedAction:
-        """Pop the next queued action."""
+        """Record the request, then pop the next queued action."""
+        self.requests.append(request)
         if not self._actions:
             raise AssertionError("stub provider ran out of actions")
         return self._actions.pop(0)
@@ -31,6 +33,15 @@ def make_agent(tmp_path: Path, provider: object = None) -> tuple[Agent, FakePlat
         timing=TimingLog(tmp_path / "timing.jsonl"),
     )
     return agent, platform
+
+
+def test_initial_observation_reaches_first_plan(tmp_path: Path) -> None:
+    stub = StubProvider([PlannedAction(action="launch", argv=("brave-browser",))])
+    agent, _platform = make_agent(tmp_path, provider=stub)
+    history = "Last request: Open Brave\nLast action: launch brave-browser -> done"
+    result = agent.run("Open it again", dry_run=True, observation=history)
+    assert result.status == "planned"
+    assert stub.requests[0].observation == history
 
 
 def test_launch_executes_after_confirm(tmp_path: Path) -> None:

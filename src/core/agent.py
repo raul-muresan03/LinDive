@@ -81,8 +81,13 @@ class Agent:
         dry_run: bool = False,
         confirm: ConfirmCallback | None = None,
         use_vision: bool = False,
+        observation: str = "",
     ) -> AgentResult:
-        """Run one text task through the loop."""
+        """Run one text task through the loop.
+
+        ``observation`` seeds the first plan request with caller-held
+        context, such as the previous task in this window session.
+        """
         run_id = uuid.uuid4().hex
         self._record(
             "run_start",
@@ -90,6 +95,7 @@ class Agent:
                 "task": task[:240],
                 "dry_run": dry_run,
                 "use_vision": use_vision,
+                "has_history": bool(observation),
                 "max_steps": self._max_steps,
                 "provider": type(self._provider).__name__,
             },
@@ -101,6 +107,7 @@ class Agent:
             dry_run=dry_run,
             confirm=confirm,
             use_vision=use_vision,
+            observation=observation,
             run_id=run_id,
         )
         result = replace(result, run_id=run_id)
@@ -118,9 +125,9 @@ class Agent:
         dry_run: bool,
         confirm: ConfirmCallback | None,
         use_vision: bool,
+        observation: str,
         run_id: str,
     ) -> AgentResult:
-        observation = ""
         for step in range(1, self._max_steps + 1):
             image_b64: str | None = None
             if use_vision and step == 1:

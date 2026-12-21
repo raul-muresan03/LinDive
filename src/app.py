@@ -66,6 +66,7 @@ def run_task(
     executables: tuple[str, ...] | None = None,
     fake_image_b64: str | None = None,
     timing: TimingLog | None = None,
+    history: str = "",
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue."""
     provider: Provider
@@ -90,6 +91,7 @@ def run_task(
             else (collect_desktop_apps() or collect_executables()),
             dry_run=dry_run,
             confirm=make_confirm(events),
+            observation=history,
         )
         if result.action is not None:
             events.put(("log", f"Plan [{result.status}]: {describe_action(result.action)}"))
@@ -102,6 +104,18 @@ def run_task(
             events.put(("log", f"Error: {result.error}"))
         if result.observation:
             events.put(("log", f"Observation: {result.observation}"))
+        events.put(
+            (
+                "result",
+                {
+                    "task": task,
+                    "status": result.status,
+                    "action": describe_action(result.action)
+                    if result.action is not None
+                    else result.status,
+                },
+            )
+        )
         if result.status == "done":
             shot = executor.screenshot_b64()
             if shot:
@@ -181,6 +195,7 @@ class LinDiveApp:
 
         self._events: queue.Queue[Event] = queue.Queue()
         self._timing = TimingLog(Path(".lindive") / "timing.jsonl")
+        self._last_context = ""
         self._running = False
         self._pending: tuple[threading.Event, dict[str, bool]] | None = None
         self._photo: tk.PhotoImage | None = None
@@ -266,6 +281,7 @@ class LinDiveApp:
                 "use_fake": self._fake.get(),
                 "events": self._events,
                 "timing": self._timing,
+                "history": self._last_context,
             },
             daemon=True,
         ).start()
@@ -303,6 +319,12 @@ class LinDiveApp:
         elif kind == "screenshot":
             self._timing.record("ui_screenshot", {"chars": len(str(payload))})
             self._show_screenshot(str(payload))
+        elif kind == "result":
+            self._last_context = (
+                f"Last request: {payload['task']}\n"
+                f"Last action: {payload['action']} -> {payload['status']}"
+            )
+            self._timing.record("session_memory_set", {"chars": len(self._last_context)})
         elif kind == "confirm":
             self._ask_confirm(payload)
         elif kind == "transcript":
