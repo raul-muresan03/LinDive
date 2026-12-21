@@ -156,6 +156,24 @@ def test_instant_provider_returns_its_action() -> None:
     assert _InstantProvider(action).plan(PlanRequest(prompt="anything")) is action
 
 
+def test_instant_action_open_calculator_does_not_match_opencode() -> None:
+    catalog = (
+        "/opt/OpenCode/@opencode-aidesktop (OpenCode)",
+        "qalculate-gtk (Qalculate!)",
+    )
+    assert instant_action("open calculator", catalog) is None
+
+
+def test_instant_provider_clarifies_on_second_plan() -> None:
+    from src.core.protocol import PlannedAction, PlanRequest
+
+    action = PlannedAction(action="launch", argv=("brave-browser",))
+    provider = _InstantProvider(action)
+    assert provider.plan(PlanRequest(prompt="Open Brave")) is action
+    second = provider.plan(PlanRequest(prompt="Open Brave"))
+    assert second.action == "clarify"
+
+
 def test_needs_vision_only_for_click_like_tasks() -> None:
     assert _needs_vision("Click the Save button") is True
     assert _needs_vision("Apasa butonul OK") is True

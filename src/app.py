@@ -157,9 +157,13 @@ class _InstantProvider:
 
     def __init__(self, action: PlannedAction) -> None:
         self._action = action
+        self._used = False
 
     def plan(self, request: PlanRequest) -> PlannedAction:
-        """Return the instant action regardless of the request."""
+        """Return the instant action once; clarify instead of repeating it."""
+        if self._used:
+            return PlannedAction(action="clarify", reason="instant action already tried and failed")
+        self._used = True
         return self._action
 
 
@@ -223,7 +227,10 @@ def instant_action(
         elif name_lower in normalized:
             score = 2
         elif any(
-            len(token) >= 4 and (token in name_lower or name_lower in token) for token in tokens
+            len(token) >= 5
+            and token not in _OPEN_VERBS
+            and (token in name_lower or name_lower in token)
+            for token in tokens
         ):
             score = 1
         else:
