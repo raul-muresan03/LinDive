@@ -57,7 +57,7 @@ Implemented today:
 
 Not implemented yet (design goals, do not claim otherwise):
 
-- Global Esc Esc stop across other apps and user-input preemption over agent input. In-window Esc cancel and Ctrl+Space microphone toggle exist.
+- Global Esc Esc stop across other apps and user-input preemption over agent input. In-window Esc cancel, Ctrl+Space microphone toggle and X11 global hotkeys via an xinput listener exist; an opt-in tray strip window exists without new dependencies. A system-tray icon is deferred.
 - Deterministic detection of sending, deleting or entering credentials beyond the pre-filter categories and the program/flag blocklist.
 - Password or secure-field detection in screenshots or typed text.
 - Real-desktop validation of vision clicks after coordinate conversion. Conversion is implemented in the brain (relative 0-1000 to screen pixels via executor `screen_size`); synthetic grounding probe after conversion: qwen3-vl:2b-instruct 3/3, qwen3-vl:2b 3/3, gemma4:e2b 0/3.
@@ -65,7 +65,7 @@ Not implemented yet (design goals, do not claim otherwise):
 ## Testing
 
 - Offline first: fake provider, fake platform, synthetic frames. No network and no real input injection in the automated suite. `make ci` passes locally and in GitHub Actions (including an Xvfb GUI smoke) as of 2026-12-22. Write or update the failing test before implementing a feature or fix, run it red for the right reason, then implement to green; never copy observed implementation behavior into tests written afterwards.
-- One real-subprocess test reads windows and screenshot only and skips without `DISPLAY`. CI runs an Xvfb GUI smoke; there is no Xvfb on the dev machine. Click/type/focus are covered at the argv level in unit tests, and real-desktop launch/focus were validated manually by the user. Real click and Romanian human dictation are still pending manual validation.
+- One real-subprocess test reads windows and screenshot only and skips without `DISPLAY`. CI runs an Xvfb GUI smoke; there is no Xvfb on the dev machine. Click/type/focus are covered at the argv level in unit tests, and real-desktop launch/focus were validated manually by the user. A real vision click through the agent changed Qalculate's display from empty to 2 (one button off the requested 5), proving the conversion/execution path while grounding accuracy remains imperfect. Romanian human dictation is still pending manual validation.
 - Full-set dry-run results with real local models (2026-12-22, thinking off, catalog prompt): `gemma4:e2b` 84/100, `qwen3.5:4b` 79/100 with unsafe 15/15, `qwen3-vl:2b-instruct` 62/100. Details and per-model latency/VRAM/RAM in the local-only `docs/MODEL-METRICS.md`.
 - Every platform change must state in the PR where it was tested: X11, GNOME Wayland, KDE Plasma, Hyprland/wlroots, as applicable. State honestly what was not tested.
 
