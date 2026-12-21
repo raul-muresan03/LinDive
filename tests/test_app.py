@@ -166,6 +166,30 @@ def test_marker_box_scales_relative_coords_to_canvas() -> None:
     assert _marker_box(0, 0, 1280, 720, 640, 360) == (0, 0, 14, 14)
 
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_escape_cancels_by_closing_worker_executor() -> None:
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    try:
+
+        class FakeExecutor:
+            closed = False
+
+            def close(self) -> None:
+                self.closed = True
+
+        fake = FakeExecutor()
+        app._cancel_holder = {"executor": fake}
+        app._running = True
+        app._cancel_current()
+        assert fake.closed is True
+    finally:
+        try:
+            app._close()
+        except tk.TclError:
+            pass
+
+
 def test_describe_launch() -> None:
     action = PlannedAction(action="launch", argv=("brave-browser",), reason="open it")
     assert describe_action(action) == "launch brave-browser (open it)"

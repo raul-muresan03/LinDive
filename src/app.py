@@ -230,6 +230,7 @@ def run_task(
     history: str = "",
     use_vision: bool | None = None,
     model: str | None = None,
+    cancel_holder: dict[str, Any] | None = None,
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue."""
     entries = (
@@ -249,6 +250,8 @@ def run_task(
     else:
         provider = OllamaProvider(model=model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
         executor = SubprocessPlatformClient()
+    if cancel_holder is not None:
+        cancel_holder["executor"] = executor
     agent = Agent(
         provider,
         executor,
@@ -394,6 +397,8 @@ class LinDiveApp:
 
         self._events: queue.Queue[Event] = queue.Queue()
         self._timing = TimingLog(Path(".lindive") / "timing.jsonl")
+        self._cancel_holder: dict[str, Any] = {}
+        self._confirm_dialog: tk.Toplevel | None = None
         self._last_context = ""
         self._running = False
         self._pending: tuple[threading.Event, dict[str, bool]] | None = None
@@ -414,6 +419,8 @@ class LinDiveApp:
         self._entry.pack(fill="x", padx=8)
         self._entry.bind("<Return>", lambda _event: self._start_run())
         self._entry.focus_set()
+        root.bind("<Escape>", lambda _event: self._cancel_current())
+        root.bind("<Control-space>", lambda _event: self._toggle_mic())
 
         controls = tk.Frame(root)
         controls.pack(fill="x", padx=8, pady=6)
@@ -492,6 +499,7 @@ class LinDiveApp:
             self._append_log("Type a task first.")
             return
         self._running = True
+        self._cancel_holder = {}
         self._run_button.configure(state="disabled")
         threading.Thread(
             target=run_task,
@@ -503,6 +511,7 @@ class LinDiveApp:
                 "timing": self._timing,
                 "history": self._last_context,
                 "model": self._model_var.get(),
+                "cancel_holder": self._cancel_holder,
             },
             daemon=True,
         ).start()
@@ -621,6 +630,7 @@ class LinDiveApp:
         self._append_log(f"Safety: allowed - {decision.reason}")
 
         dialog = tk.Toplevel(self._root)
+        self._confirm_dialog = dialog
         dialog.title("Confirm execution")
         dialog.transient(self._root)
         tk.Label(
@@ -649,8 +659,21 @@ class LinDiveApp:
             done.set()
             self._pending = None
         dialog.destroy()
+        self._confirm_dialog = None
         self._timing.record("confirm_answer", {"ok": ok})
         self._append_log(f"Confirm: {'execute' if ok else 'cancelled'}")
+
+    def _cancel_current(self) -> None:
+        """Esc: cancel a pending confirmation, else close the worker executor."""
+        if self._pending is not None and self._confirm_dialog is not None:
+            self._answer(False, self._confirm_dialog)
+            return
+        executor = self._cancel_holder.get("executor")
+        close = getattr(executor, "close", None)
+        if callable(close):
+            close()
+            self._timing.record("cancel_requested", {})
+            self._append_log("Cancel requested: platform session closed.")
 
     def _close(self) -> None:
         if self._recording_proc is not None:
