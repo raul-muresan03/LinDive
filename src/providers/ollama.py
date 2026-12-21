@@ -18,6 +18,8 @@ class OllamaProvider:
         timeout: float = 180.0,
         transport: httpx.BaseTransport | None = None,
         think: bool = False,
+        num_ctx: int = 8192,
+        num_gpu: int | None = None,
     ) -> None:
         self._model = model
         self._base_url = base_url
@@ -26,6 +28,8 @@ class OllamaProvider:
         # Thinking is off by default: this provider plans one JSON action,
         # and reasoning traces only add latency on small local models.
         self._think = think
+        self._num_ctx = num_ctx
+        self._num_gpu = num_gpu
         # Raw timing/count fields from the last Ollama response, when present:
         # eval_count, prompt_eval_count, and *_duration values in nanoseconds.
         self.last_metrics: dict[str, Any] = {}
@@ -36,13 +40,16 @@ class OllamaProvider:
         if request.image_b64:
             user_message["images"] = [request.image_b64]
 
+        options: dict[str, Any] = {"temperature": 0, "num_ctx": self._num_ctx}
+        if self._num_gpu is not None:
+            options["num_gpu"] = self._num_gpu
         payload: dict[str, Any] = {
             "model": self._model,
             "messages": [{"role": "system", "content": SYSTEM_PROMPT}, user_message],
             "stream": False,
             "format": "json",
             "think": self._think,
-            "options": {"temperature": 0},
+            "options": options,
         }
         with httpx.Client(
             base_url=self._base_url, timeout=self._timeout, transport=self._transport
