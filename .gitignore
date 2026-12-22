@@ -3,3 +3,9 @@ __pycache__/
 *.egg-info/
 target/
 .env
+.lindive/
+.pytest_cache/
+.ruff_cache/
+.ua
+docs/
+.unslop-anything/

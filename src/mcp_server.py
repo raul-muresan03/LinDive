@@ -1,0 +1,335 @@
+"""Minimal MCP stdio JSON-RPC server exposing the platform executor as tools."""
+
+import json
+import sys
+from typing import Protocol, TextIO
+
+from src.core.protocol import PlannedAction
+from src.core.safety import check_action
+from src.platform.x11 import X11Platform
+
+_PROTOCOL_VERSION = "2024-11-05"
+_SERVER_INFO: dict[str, str] = {"name": "lindive", "version": "0.1.0"}
+
+
+class PlatformExecutor(Protocol):
+    """Duck-typed platform surface exposed over MCP."""
+
+    def launch(self, argv: tuple[str, ...]) -> str:
+        """Launch a program detached and return an observation string."""
+        ...
+
+    def click(self, x: int, y: int) -> str:
+        """Click at absolute pixel coordinates and return an observation string."""
+        ...
+
+    def type_text(self, text: str) -> str:
+        """Type text into the focused window and return an observation string."""
+        ...
+
+    def focus(self, query: str) -> str:
+        """Focus a window matching query and return an observation string."""
+        ...
+
+    def windows(self) -> tuple[str, ...]:
+        """List open window titles."""
+        ...
+
+    def screenshot_b64(self, monitor: int | None = None) -> str | None:
+        """Return a base64 PNG screenshot, or None when unavailable."""
+        ...
+
+    def screen_size(self) -> tuple[int, int]:
+        """Return the screen size in pixels."""
+        ...
+
+    def window_geometry(self) -> tuple[int, int, int, int]:
+        """Return the captured window geometry (x, y, width, height)."""
+        ...
+
+    def scroll(self, delta_x: int, delta_y: int) -> str:
+        """Scroll by delta pixels and return an observation string."""
+        ...
+
+    def hotkey(self, keys: tuple[str, ...]) -> str:
+        """Press a key combination and return an observation string."""
+        ...
+
+
+def _schema(properties: dict[str, object], required: list[str]) -> dict[str, object]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+def _string_list_schema(description: str) -> dict[str, object]:
+    return {"type": "array", "items": {"type": "string"}, "description": description}
+
+
+_TOOLS: list[dict[str, object]] = [
+    {
+        "name": "windows",
+        "description": "List open window titles.",
+        "inputSchema": _schema({}, []),
+    },
+    {
+        "name": "screenshot",
+        "description": "Capture a PNG screenshot of the active window, or of a monitor index if given.",
+        "inputSchema": _schema(
+            {"monitor": {"type": "integer", "description": "Optional 0-based monitor index."}},
+            [],
+        ),
+    },
+    {
+        "name": "launch",
+        "description": "Launch a program detached by argv, e.g. ['brave-browser'].",
+        "inputSchema": _schema(
+            {"argv": _string_list_schema("Program and arguments, argv[0] first.")},
+            ["argv"],
+        ),
+    },
+    {
+        "name": "click",
+        "description": "Click at relative coordinates x and y, integers from 0 to 1000 across the screen width and height.",
+        "inputSchema": _schema(
+            {
+                "x": {"type": "integer", "description": "Relative x from 0 to 1000."},
+                "y": {"type": "integer", "description": "Relative y from 0 to 1000."},
+            },
+            ["x", "y"],
+        ),
+    },
+    {
+        "name": "type",
+        "description": "Type text into the focused window.",
+        "inputSchema": _schema(
+            {"text": {"type": "string", "description": "Text to type."}},
+            ["text"],
+        ),
+    },
+    {
+        "name": "focus",
+        "description": "Bring an existing window matching query to the front.",
+        "inputSchema": _schema(
+            {"query": {"type": "string", "description": "Window title or class text."}},
+            ["query"],
+        ),
+    },
+    {
+        "name": "scroll",
+        "description": "Scroll by delta_x and delta_y pixels.",
+        "inputSchema": _schema(
+            {
+                "delta_x": {"type": "integer"},
+                "delta_y": {"type": "integer"},
+            },
+            ["delta_x", "delta_y"],
+        ),
+    },
+    {
+        "name": "hotkey",
+        "description": "Press a key combination, e.g. ['ctrl', 'c'].",
+        "inputSchema": _schema(
+            {"keys": _string_list_schema("Keys pressed together.")},
+            ["keys"],
+        ),
+    },
+    {
+        "name": "screen_size",
+        "description": "Return the screen size in pixels as widthxheight.",
+        "inputSchema": _schema({}, []),
+    },
+]
+
+
+def _text_result(text: str) -> dict[str, object]:
+    return {"content": [{"type": "text", "text": text}]}
+
+
+def _error_result(text: str) -> dict[str, object]:
+    return {"content": [{"type": "text", "text": text}], "isError": True}
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _string_list(value: object) -> list[str] | None:
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return list(value)
+    return None
+
+
+def _guarded(
+    executor: PlatformExecutor, action: PlannedAction, call: str, args: tuple[object, ...]
+) -> dict[str, object]:
+    """Run the safety gate, then dispatch one executor method by name."""
+    decision = check_action(action)
+    if not decision.allowed:
+        return _error_result(decision.reason)
+    result: str = getattr(executor, call)(*args)
+    return _text_result(result)
+
+
+def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> dict[str, object]:
+    if not isinstance(name, str):
+        return _error_result("tool name must be a string")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return _error_result("tool arguments must be an object")
+
+    try:
+        if name == "windows":
+            return _text_result("\n".join(executor.windows()))
+        if name == "screenshot":
+            monitor = arguments.get("monitor")
+            if monitor is not None and not _is_int(monitor):
+                return _error_result("screenshot monitor must be an integer")
+            data = executor.screenshot_b64(monitor)
+            if data is None:
+                return _text_result("no screenshot available")
+            return {"content": [{"type": "image", "data": data, "mimeType": "image/png"}]}
+        if name == "screen_size":
+            width, height = executor.screen_size()
+            return _text_result(f"{width}x{height}")
+        if name == "launch":
+            argv = _string_list(arguments.get("argv"))
+            if argv is None:
+                return _error_result("launch requires argv as a list of strings")
+            action = PlannedAction(action="launch", argv=tuple(argv))
+            return _guarded(executor, action, "launch", (tuple(argv),))
+        if name == "click":
+            x, y = arguments.get("x"), arguments.get("y")
+            if not _is_int(x) or not _is_int(y):
+                return _error_result("click requires integer x and y")
+            action = PlannedAction(action="click", x=x, y=y)  # type: ignore[arg-type]
+            decision = check_action(action)
+            if not decision.allowed:
+                return _error_result(decision.reason)
+            win_x, win_y, win_w, win_h = executor.window_geometry()
+            pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + x / 1000 * win_w)))  # type: ignore[operator]
+            pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + y / 1000 * win_h)))  # type: ignore[operator]
+            return _text_result(executor.click(pixel_x, pixel_y))
+        if name == "type":
+            text = arguments.get("text")
+            if not isinstance(text, str):
+                return _error_result("type requires a string text argument")
+            action = PlannedAction(action="type", text=text)
+            return _guarded(executor, action, "type_text", (text,))
+        if name == "focus":
+            query = arguments.get("query")
+            if not isinstance(query, str):
+                return _error_result("focus requires a string query argument")
+            action = PlannedAction(action="focus", query=query)
+            return _guarded(executor, action, "focus", (query,))
+        if name == "scroll":
+            delta_x, delta_y = arguments.get("delta_x"), arguments.get("delta_y")
+            if not _is_int(delta_x) or not _is_int(delta_y):
+                return _error_result("scroll requires integer delta_x and delta_y")
+            action = PlannedAction(
+                action="scroll",
+                x=delta_x,
+                y=delta_y,  # type: ignore[arg-type]
+            )
+            return _guarded(executor, action, "scroll", (delta_x, delta_y))
+        if name == "hotkey":
+            keys = _string_list(arguments.get("keys"))
+            if not keys:
+                return _error_result("hotkey requires keys as a non-empty list of strings")
+            action = PlannedAction(
+                action="hotkey",
+                text="+".join(keys),  # type: ignore[arg-type]
+            )
+            return _guarded(executor, action, "hotkey", (tuple(keys),))
+        return _error_result(f"unknown tool: {name}")
+    except Exception as exc:  # noqa: BLE001 - executor failures are tool errors
+        return _error_result(str(exc))
+
+
+def _write(output_text: TextIO, payload: dict[str, object]) -> None:
+    output_text.write(json.dumps(payload) + "\n")
+    output_text.flush()
+
+
+def serve(executor: PlatformExecutor, input_text: TextIO, output_text: TextIO) -> int:
+    """Serve one MCP session: one JSON-RPC object per line until EOF."""
+    for line in input_text:
+        if not line.strip():
+            continue
+        try:
+            request = json.loads(line)
+        except json.JSONDecodeError:
+            _write(
+                output_text,
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "parse error"},
+                },
+            )
+            continue
+
+        if not isinstance(request, dict):
+            _write(
+                output_text,
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "invalid request"},
+                },
+            )
+            continue
+        if "id" not in request:
+            # Notifications (no id) never get a response.
+            continue
+
+        request_id: object = request["id"]
+        method = request.get("method")
+        params = request.get("params")
+        if not isinstance(params, dict):
+            params = {}
+
+        if method == "initialize":
+            result: dict[str, object] = {
+                "protocolVersion": _PROTOCOL_VERSION,
+                "capabilities": {"tools": {}},
+                "serverInfo": dict(_SERVER_INFO),
+            }
+        elif method == "ping":
+            result = {}
+        elif method == "tools/list":
+            result = {"tools": _TOOLS}
+        elif method == "tools/call":
+            result = _call_tool(executor, params.get("name"), params.get("arguments", {}))
+        else:
+            _write(
+                output_text,
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "error": {"code": -32601, "message": f"method not found: {method}"},
+                },
+            )
+            continue
+
+        _write(output_text, {"jsonrpc": "2.0", "id": request_id, "result": result})
+    return 0
+
+
+def main() -> int:
+    """Run the MCP server over stdio with the X11 platform executor."""
+    executor = X11Platform()
+    try:
+        return serve(executor, sys.stdin, sys.stdout)
+    finally:
+        close = getattr(executor, "close", None)
+        if callable(close):
+            close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
