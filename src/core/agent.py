@@ -34,6 +34,26 @@ class Executor(Protocol):
         """Press a single named key and return an observation string."""
         ...
 
+    def mouse_move(self, x: int, y: int) -> str:
+        """Move the pointer to pixel coordinates without clicking."""
+        ...
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        """Double-click at pixel coordinates with the named button."""
+        ...
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        """Hold a single key down for a duration, then release it."""
+        ...
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        """Hold a mouse button down at pixel coordinates, then release."""
+        ...
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        """Drag with a held button from the first pixel point to the second."""
+        ...
+
     def click_by_name(self, name: str) -> str:
         """Click an accessible element by name and return an observation string."""
         ...
@@ -229,13 +249,17 @@ class Agent:
                     run_id,
                 )
                 return AgentResult("failed", steps=step, error=str(exc))
-            if action.action == "click" and self._grounder is not None and image_b64:
+            if (
+                action.action in ("click", "double_click", "mouse_hold", "drag")
+                and self._grounder is not None
+                and image_b64
+            ):
                 coords = localize_coords(
                     self._grounder, image_b64, action.query or task, self._timing
                 )
                 if coords is not None:
                     action = replace(action, x=coords[0], y=coords[1])
-            if action.action == "click" and step == 1:
+            if action.action in ("click", "double_click", "mouse_hold", "drag") and step == 1:
                 # Explicit button words in the request outrank the planner's
                 # button choice on the first step; later correction steps
                 # keep whatever the planner returns.
@@ -323,12 +347,23 @@ class Agent:
         if action.action == "launch":
             return self._executor.launch(action.argv)
         if action.action == "click":
-            if action.x is None or action.y is None:
-                raise RuntimeError("click without coordinates reached the executor")
-            win_x, win_y, win_w, win_h = self._window_geometry()
-            pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + action.x / 1000 * win_w)))
-            pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + action.y / 1000 * win_h)))
+            pixel_x, pixel_y = self._pixel_for(action.x, action.y)
             return self._executor.click(pixel_x, pixel_y, action.button)
+        if action.action == "double_click":
+            pixel_x, pixel_y = self._pixel_for(action.x, action.y)
+            return self._executor.double_click(pixel_x, pixel_y, action.button)
+        if action.action == "mouse_move":
+            pixel_x, pixel_y = self._pixel_for(action.x, action.y)
+            return self._executor.mouse_move(pixel_x, pixel_y)
+        if action.action == "mouse_hold":
+            pixel_x, pixel_y = self._pixel_for(action.x, action.y)
+            return self._executor.mouse_hold(pixel_x, pixel_y, action.button, action.duration_ms)
+        if action.action == "drag":
+            x1, y1 = self._pixel_for(action.x, action.y)
+            x2, y2 = self._pixel_for(action.x2, action.y2)
+            return self._executor.drag(x1, y1, x2, y2, action.button, action.duration_ms)
+        if action.action == "hold_key":
+            return self._executor.hold_key(normalize_key(action.text), action.duration_ms)
         if action.action == "click_by_name":
             if not action.query:
                 raise RuntimeError("click_by_name without a name reached the executor")
@@ -347,6 +382,15 @@ class Agent:
         if action.action == "key":
             return self._executor.key(normalize_key(action.text))
         raise RuntimeError(f"unexecutable action reached the executor: {action.action}")
+
+    def _pixel_for(self, x: int | None, y: int | None) -> tuple[int, int]:
+        """Convert relative 0-1000 coordinates to captured-window pixels."""
+        if x is None or y is None:
+            raise RuntimeError("point action without coordinates reached the executor")
+        win_x, win_y, win_w, win_h = self._window_geometry()
+        pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + x / 1000 * win_w)))
+        pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + y / 1000 * win_h)))
+        return pixel_x, pixel_y
 
     def _window_geometry(self) -> tuple[int, int, int, int]:
         """Captured-window geometry, falling back to the full screen."""

@@ -74,6 +74,21 @@ def describe_action(action: PlannedAction) -> str:
         summary = f"hotkey {action.text}"
     elif action.action == "key":
         summary = f"press key {action.text}"
+    elif action.action == "double_click":
+        summary = f"double click at {action.x},{action.y}"
+        if action.button != "left":
+            summary = f"{action.button} double click at {action.x},{action.y}"
+    elif action.action == "mouse_move":
+        summary = f"move mouse to {action.x},{action.y}"
+    elif action.action == "hold_key":
+        summary = f"hold key {action.text} for {action.duration_ms}ms"
+    elif action.action == "mouse_hold":
+        summary = f"{action.button} hold at {action.x},{action.y} for {action.duration_ms}ms"
+    elif action.action == "drag":
+        summary = (
+            f"drag {action.button} from {action.x},{action.y} "
+            f"to {action.x2},{action.y2} over {action.duration_ms}ms"
+        )
     else:
         summary = action.action
     return f"{summary} ({action.reason})" if action.reason else summary
@@ -1033,7 +1048,11 @@ class LinDiveApp:
             fg=TEXT,
             font=BODY_FONT,
         ).pack(padx=12, pady=12)
-        if action.action == "click" and action.x is not None and action.y is not None:
+        if (
+            action.action in ("click", "double_click", "mouse_hold", "drag", "mouse_move")
+            and action.x is not None
+            and action.y is not None
+        ):
             self._show_marker(dialog, action)
         buttons = tk.Frame(dialog, bg=BG)
         buttons.pack(pady=(0, 12))
@@ -1084,7 +1103,7 @@ class LinDiveApp:
         if (
             ok
             and action is not None
-            and action.action == "click"
+            and action.action in ("click", "double_click", "mouse_hold", "drag", "mouse_move")
             and action.x is not None
             and action.y is not None
         ):

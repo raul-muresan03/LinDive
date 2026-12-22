@@ -353,6 +353,53 @@ def test_x11_click_buttons_and_key_argv(monkeypatch: pytest.MonkeyPatch) -> None
     ]
 
 
+def test_serve_mouse_and_hold_roundtrip() -> None:
+    platform = FakePlatform()
+    request_lines = [
+        '{"v": 1, "id": 1, "method": "mouse_move", "params": {"x": 10, "y": 20}}',
+        '{"v": 1, "id": 2, "method": "double_click", "params": {"x": 10, "y": 20, "button": "middle"}}',
+        '{"v": 1, "id": 3, "method": "hold_key", "params": {"key": "Tab", "duration_ms": 700}}',
+        '{"v": 1, "id": 4, "method": "mouse_hold", "params": {"x": 10, "y": 20, "button": "right", "duration_ms": 300}}',
+        '{"v": 1, "id": 5, "method": "drag", "params": {"x1": 1, "y1": 2, "x2": 30, "y2": 40, "button": "left", "duration_ms": 600}}',
+    ]
+    output = io.StringIO()
+    assert serve(platform, io.StringIO("\n".join(request_lines)), output) == 0
+    lines = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert [line["ok"] for line in lines] == [True, True, True, True, True]
+    assert ("mouse_move", 10, 20) in platform.calls
+    assert ("double_click", 10, 20, "middle") in platform.calls
+    assert ("hold_key", "Tab", 700) in platform.calls
+    assert ("mouse_hold", 10, 20, "right", 300) in platform.calls
+    assert ("drag", 1, 2, 30, 40, "left", 600) in platform.calls
+
+
+def test_x11_mouse_and_hold_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(platform, "_capture_window_id", lambda: None)
+    monkeypatch.setattr(
+        platform, "_run_checked", lambda args, timeout=15.0: calls.append(args) or ""
+    )
+    platform.mouse_move(10, 20)
+    platform.double_click(10, 20, "right")
+    platform.hold_key("Tab", 0)
+    platform.mouse_hold(10, 20, "middle", 0)
+    platform.drag(0, 0, 100, 50, "left", 0)
+    assert calls[:5] == [
+        ["xdotool", "mousemove", "10", "20"],
+        ["xdotool", "mousemove", "10", "20", "click", "--repeat", "2", "3"],
+        ["xdotool", "keydown", "--", "Tab"],
+        ["xdotool", "keyup", "--", "Tab"],
+        ["xdotool", "mousemove", "10", "20"],
+    ]
+    assert calls[5] == ["xdotool", "mousedown", "2"]
+    assert calls[6] == ["xdotool", "mouseup", "2"]
+    assert calls[7] == ["xdotool", "mousemove", "0", "0"]
+    assert calls[8] == ["xdotool", "mousedown", "1"]
+    assert calls[-2][0:2] == ["xdotool", "mousemove"]
+    assert calls[-1] == ["xdotool", "mouseup", "1"]
+
+
 def test_click_activates_capture_window_first(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = X11Platform()
     calls: list[list[str]] = []

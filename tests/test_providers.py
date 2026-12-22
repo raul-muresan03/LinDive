@@ -24,6 +24,11 @@ def test_system_prompt_describes_button_and_key_actions() -> None:
     assert '"right"' in SYSTEM_PROMPT
     assert '"middle"' in SYSTEM_PROMPT
     assert '"key"' in SYSTEM_PROMPT
+    assert '"hold_key"' in SYSTEM_PROMPT
+    assert '"mouse_hold"' in SYSTEM_PROMPT
+    assert '"drag"' in SYSTEM_PROMPT
+    assert '"double_click"' in SYSTEM_PROMPT
+    assert '"mouse_move"' in SYSTEM_PROMPT
 
 
 def test_ollama_decider_payload_and_label_parse() -> None:

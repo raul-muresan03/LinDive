@@ -56,6 +56,50 @@ def test_parse_rejects_multiword_key() -> None:
         parse_model_output('{"action": "key", "text": "ctrl c"}')
 
 
+def test_parse_hold_and_drag_actions() -> None:
+    held = parse_model_output('{"action": "hold_key", "text": "Enter", "duration_ms": 800}')
+    assert held.action == "hold_key"
+    assert held.text == "Return"
+    assert held.duration_ms == 800
+    mouse = parse_model_output(
+        '{"action": "mouse_hold", "x": 10, "y": 20, "button": "right", "duration_ms": 300}'
+    )
+    assert (mouse.button, mouse.duration_ms) == ("right", 300)
+    drag = parse_model_output(
+        '{"action": "drag", "x": 1, "y": 2, "x2": 30, "y2": 40, "duration_ms": 600}'
+    )
+    assert (drag.x, drag.y, drag.x2, drag.y2, drag.duration_ms) == (1, 2, 30, 40, 600)
+
+
+def test_safety_gate_hold_and_drag() -> None:
+    assert check_action(PlannedAction(action="hold_key", text="Tab", duration_ms=500)).allowed
+    assert not check_action(PlannedAction(action="hold_key", text="Tab", duration_ms=20000)).allowed
+    assert check_action(
+        PlannedAction(action="mouse_hold", x=1, y=1, button="middle", duration_ms=250)
+    ).allowed
+    assert not check_action(
+        PlannedAction(action="mouse_hold", x=1, y=1, button="side", duration_ms=250)
+    ).allowed
+    assert check_action(PlannedAction(action="drag", x=1, y=1, x2=9, y2=9, duration_ms=600)).allowed
+    assert not check_action(PlannedAction(action="drag", x=1, y=1, duration_ms=600)).allowed
+
+
+def test_parse_double_click_and_mouse_move() -> None:
+    double = parse_model_output('{"action": "double_click", "x": 10, "y": 20, "button": "right"}')
+    assert (double.action, double.button) == ("double_click", "right")
+    move = parse_model_output('{"action": "mouse_move", "x": 30, "y": 40}')
+    assert (move.action, move.x, move.y, move.button) == ("mouse_move", 30, 40, "left")
+
+
+def test_safety_gate_double_click_and_mouse_move() -> None:
+    assert check_action(PlannedAction(action="double_click", x=1, y=1, button="middle")).allowed
+    assert not check_action(
+        PlannedAction(action="double_click", x=1200, y=1, button="left")
+    ).allowed
+    assert check_action(PlannedAction(action="mouse_move", x=0, y=1000)).allowed
+    assert not check_action(PlannedAction(action="mouse_move", x=0, y=None)).allowed
+
+
 def test_safety_gate_click_button_and_key() -> None:
     assert check_action(PlannedAction(action="click", x=1, y=1, button="right")).allowed
     assert not check_action(PlannedAction(action="click", x=1, y=1, button="side")).allowed

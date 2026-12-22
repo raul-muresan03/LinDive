@@ -27,6 +27,26 @@ class PlatformExecutor(Protocol):
         """Press a single named key and return an observation string."""
         ...
 
+    def mouse_move(self, x: int, y: int) -> str:
+        """Move the pointer to absolute pixel coordinates."""
+        ...
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        """Double-click at absolute pixel coordinates."""
+        ...
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        """Hold a single key down for a duration, then release it."""
+        ...
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        """Hold a mouse button down at absolute pixel coordinates, then release."""
+        ...
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        """Drag with a held button from the first to the second pixel point."""
+        ...
+
     def type_text(self, text: str) -> str:
         """Type text into the focused window and return an observation string."""
         ...
@@ -155,6 +175,80 @@ _TOOLS: list[dict[str, object]] = [
         ),
     },
     {
+        "name": "mouse_move",
+        "description": "Move the pointer to relative coordinates x and y (0 to 1000), without clicking.",
+        "inputSchema": _schema(
+            {
+                "x": {"type": "integer", "description": "Relative x from 0 to 1000."},
+                "y": {"type": "integer", "description": "Relative y from 0 to 1000."},
+            },
+            ["x", "y"],
+        ),
+    },
+    {
+        "name": "double_click",
+        "description": "Double-click at relative coordinates x and y (0 to 1000).",
+        "inputSchema": _schema(
+            {
+                "x": {"type": "integer", "description": "Relative x from 0 to 1000."},
+                "y": {"type": "integer", "description": "Relative y from 0 to 1000."},
+                "button": {
+                    "type": "string",
+                    "enum": ["left", "right", "middle"],
+                    "description": "Mouse button, default left.",
+                },
+            },
+            ["x", "y"],
+        ),
+    },
+    {
+        "name": "hold_key",
+        "description": "Hold a single key down for duration_ms milliseconds, then release it.",
+        "inputSchema": _schema(
+            {
+                "key": {"type": "string", "description": "Single key name to hold."},
+                "duration_ms": {"type": "integer", "description": "Hold duration, default 500."},
+            },
+            ["key"],
+        ),
+    },
+    {
+        "name": "mouse_hold",
+        "description": "Press a mouse button at relative x and y (0 to 1000), hold for duration_ms, release.",
+        "inputSchema": _schema(
+            {
+                "x": {"type": "integer", "description": "Relative x from 0 to 1000."},
+                "y": {"type": "integer", "description": "Relative y from 0 to 1000."},
+                "button": {
+                    "type": "string",
+                    "enum": ["left", "right", "middle"],
+                    "description": "Mouse button, default left.",
+                },
+                "duration_ms": {"type": "integer", "description": "Hold duration, default 500."},
+            },
+            ["x", "y"],
+        ),
+    },
+    {
+        "name": "drag",
+        "description": "Drag with a held mouse button from relative (x, y) to (x2, y2), each 0 to 1000.",
+        "inputSchema": _schema(
+            {
+                "x": {"type": "integer", "description": "Start relative x from 0 to 1000."},
+                "y": {"type": "integer", "description": "Start relative y from 0 to 1000."},
+                "x2": {"type": "integer", "description": "End relative x from 0 to 1000."},
+                "y2": {"type": "integer", "description": "End relative y from 0 to 1000."},
+                "button": {
+                    "type": "string",
+                    "enum": ["left", "right", "middle"],
+                    "description": "Mouse button, default left.",
+                },
+                "duration_ms": {"type": "integer", "description": "Drag duration, default 600."},
+            },
+            ["x", "y", "x2", "y2"],
+        ),
+    },
+    {
         "name": "screen_size",
         "description": "Return the screen size in pixels as widthxheight.",
         "inputSchema": _schema({}, []),
@@ -189,6 +283,16 @@ def _guarded(
         return _error_result(decision.reason)
     result: str = getattr(executor, call)(*args)
     return _text_result(result)
+
+
+def _to_pixel(
+    executor: PlatformExecutor, geometry: tuple[int, int, int, int], x: int, y: int
+) -> tuple[int, int]:
+    """Convert relative 0-1000 coordinates using one captured geometry."""
+    win_x, win_y, win_w, win_h = geometry
+    pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + x / 1000 * win_w)))
+    pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + y / 1000 * win_h)))
+    return pixel_x, pixel_y
 
 
 def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> dict[str, object]:
@@ -230,9 +334,7 @@ def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> d
             decision = check_action(action)
             if not decision.allowed:
                 return _error_result(decision.reason)
-            win_x, win_y, win_w, win_h = executor.window_geometry()
-            pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + x / 1000 * win_w)))  # type: ignore[operator]
-            pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + y / 1000 * win_h)))  # type: ignore[operator]
+            pixel_x, pixel_y = _to_pixel(executor, executor.window_geometry(), x, y)  # type: ignore[arg-type]
             return _text_result(executor.click(pixel_x, pixel_y, button))
         if name == "type":
             text = arguments.get("text")
@@ -272,6 +374,92 @@ def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> d
             normalized = normalize_key(key)
             action = PlannedAction(action="key", text=normalized)
             return _guarded(executor, action, "key", (normalized,))
+        if name == "mouse_move":
+            x, y = arguments.get("x"), arguments.get("y")
+            if not _is_int(x) or not _is_int(y):
+                return _error_result("mouse_move requires integer x and y")
+            action = PlannedAction(action="mouse_move", x=x, y=y)  # type: ignore[arg-type]
+            decision = check_action(action)
+            if not decision.allowed:
+                return _error_result(decision.reason)
+            pixel_x, pixel_y = _to_pixel(executor, executor.window_geometry(), x, y)  # type: ignore[arg-type]
+            return _text_result(executor.mouse_move(pixel_x, pixel_y))
+        if name == "double_click":
+            x, y = arguments.get("x"), arguments.get("y")
+            if not _is_int(x) or not _is_int(y):
+                return _error_result("double_click requires integer x and y")
+            button = arguments.get("button", "left")
+            if not isinstance(button, str) or button not in CLICK_BUTTONS:
+                return _error_result("double_click button must be left, right, or middle")
+            action = PlannedAction(action="double_click", x=x, y=y, button=button)  # type: ignore[arg-type]
+            decision = check_action(action)
+            if not decision.allowed:
+                return _error_result(decision.reason)
+            pixel_x, pixel_y = _to_pixel(executor, executor.window_geometry(), x, y)  # type: ignore[arg-type]
+            return _text_result(executor.double_click(pixel_x, pixel_y, button))
+        if name == "hold_key":
+            key = arguments.get("key")
+            if not isinstance(key, str) or not key.strip():
+                return _error_result("hold_key requires a non-empty string key argument")
+            duration_ms = arguments.get("duration_ms", 500)
+            if not _is_int(duration_ms):
+                return _error_result("hold_key duration_ms must be an integer")
+            normalized = normalize_key(key)
+            action = PlannedAction(
+                action="hold_key",
+                text=normalized,
+                duration_ms=duration_ms,  # type: ignore[arg-type]
+            )
+            return _guarded(executor, action, "hold_key", (normalized, duration_ms))
+        if name == "mouse_hold":
+            x, y = arguments.get("x"), arguments.get("y")
+            if not _is_int(x) or not _is_int(y):
+                return _error_result("mouse_hold requires integer x and y")
+            button = arguments.get("button", "left")
+            if not isinstance(button, str) or button not in CLICK_BUTTONS:
+                return _error_result("mouse_hold button must be left, right, or middle")
+            duration_ms = arguments.get("duration_ms", 500)
+            if not _is_int(duration_ms):
+                return _error_result("mouse_hold duration_ms must be an integer")
+            action = PlannedAction(
+                action="mouse_hold",
+                x=x,
+                y=y,
+                button=button,
+                duration_ms=duration_ms,  # type: ignore[arg-type]
+            )
+            decision = check_action(action)
+            if not decision.allowed:
+                return _error_result(decision.reason)
+            pixel_x, pixel_y = _to_pixel(executor, executor.window_geometry(), x, y)  # type: ignore[arg-type]
+            return _text_result(executor.mouse_hold(pixel_x, pixel_y, button, duration_ms))  # type: ignore[arg-type]
+        if name == "drag":
+            x, y = arguments.get("x"), arguments.get("y")
+            x2, y2 = arguments.get("x2"), arguments.get("y2")
+            if not (_is_int(x) and _is_int(y) and _is_int(x2) and _is_int(y2)):
+                return _error_result("drag requires integer x, y, x2 and y2")
+            button = arguments.get("button", "left")
+            if not isinstance(button, str) or button not in CLICK_BUTTONS:
+                return _error_result("drag button must be left, right, or middle")
+            duration_ms = arguments.get("duration_ms", 600)
+            if not _is_int(duration_ms):
+                return _error_result("drag duration_ms must be an integer")
+            action = PlannedAction(
+                action="drag",
+                x=x,
+                y=y,
+                x2=x2,
+                y2=y2,
+                button=button,
+                duration_ms=duration_ms,  # type: ignore[arg-type]
+            )
+            decision = check_action(action)
+            if not decision.allowed:
+                return _error_result(decision.reason)
+            geometry = executor.window_geometry()
+            start_x, start_y = _to_pixel(executor, geometry, x, y)  # type: ignore[arg-type]
+            end_x, end_y = _to_pixel(executor, geometry, x2, y2)  # type: ignore[arg-type]
+            return _text_result(executor.drag(start_x, start_y, end_x, end_y, button, duration_ms))  # type: ignore[arg-type]
         return _error_result(f"unknown tool: {name}")
     except Exception as exc:  # noqa: BLE001 - executor failures are tool errors
         return _error_result(str(exc))

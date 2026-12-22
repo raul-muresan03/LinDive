@@ -151,6 +151,9 @@ class _RecordingExecutor:
     def __init__(self) -> None:
         self.clicks: list[tuple[int, int, str]] = []
         self.keys: list[str] = []
+        self.moves: list[tuple[int, int]] = []
+        self.double_clicks: list[tuple[int, int, str]] = []
+        self.holds: list[tuple[object, ...]] = []
 
     def launch(self, argv: tuple[str, ...]) -> str:
         return "launched"
@@ -162,6 +165,26 @@ class _RecordingExecutor:
     def key(self, key: str) -> str:
         self.keys.append(key)
         return "pressed"
+
+    def mouse_move(self, x: int, y: int) -> str:
+        self.moves.append((x, y))
+        return "moved"
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        self.double_clicks.append((x, y, button))
+        return "double clicked"
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        self.holds.append(("hold_key", key, duration_ms))
+        return "held"
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        self.holds.append(("mouse_hold", x, y, button, duration_ms))
+        return "held"
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        self.holds.append(("drag", x1, y1, x2, y2, button, duration_ms))
+        return "dragged"
 
     def type_text(self, text: str) -> str:
         return "typed"
@@ -323,6 +346,51 @@ def test_key_action_executes_normalized_key(tmp_path: Path) -> None:
     result = agent.run("press Enter", confirm=lambda action: True)
     assert result.status == "done"
     assert executor.keys == ["Return"]
+
+
+def test_mouse_and_hold_actions_execute(tmp_path: Path) -> None:
+    stub = StubProvider(
+        [
+            PlannedAction(action="mouse_move", x=500, y=250),
+            PlannedAction(action="double_click", x=500, y=250, button="right"),
+            PlannedAction(action="hold_key", text="Tab", duration_ms=700),
+            PlannedAction(action="mouse_hold", x=500, y=250, button="middle", duration_ms=300),
+            PlannedAction(
+                action="drag", x=100, y=100, x2=900, y2=800, button="left", duration_ms=600
+            ),
+        ]
+    )
+    executor = _RecordingExecutor()
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    for task in ("move", "double", "hold", "press hold", "drag"):
+        assert agent.run(task, confirm=lambda action: True).status == "done"
+    assert executor.moves == [(500, 350)]
+    assert executor.double_clicks == [(500, 350, "right")]
+    assert executor.holds == [
+        ("hold_key", "Tab", 700),
+        ("mouse_hold", 500, 350, "middle", 300),
+        ("drag", 180, 260, 820, 680, "left", 600),
+    ]
+
+
+def test_grounder_replaces_drag_start_only(tmp_path: Path) -> None:
+    stub = StubProvider(
+        [PlannedAction(action="drag", x=100, y=100, x2=900, y2=800, duration_ms=600)]
+    )
+    executor = _RecordingExecutor()
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+        grounder=FakeGrounder(coords=(724, 754)),  # type: ignore[arg-type]
+    )
+    result = agent.run("drag the slider", use_vision=True, confirm=lambda action: True)
+    assert result.status == "done"
+    assert executor.holds == [("drag", 679, 652, 820, 680, "left", 600)]
 
 
 def test_vision_screenshot_is_taken_every_step(tmp_path: Path) -> None:

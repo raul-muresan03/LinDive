@@ -131,6 +131,28 @@ class WaylandPlatform:
         self._run_checked(["ydotool", "click", codes[button]])
         return f"clicked {x},{y}"
 
+    def mouse_move(self, x: int, y: int) -> str:
+        """Move the pointer to absolute pixel coordinates with ydotool."""
+        self._run_checked(["ydotool", "mousemove", "--absolute", str(x), str(y)])
+        return f"moved {x},{y}"
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        """Double-click at pixel coordinates with ydotool."""
+        codes = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}
+        if button not in codes:
+            raise RuntimeError(f"unknown click button: {button}")
+        self._run_checked(["ydotool", "mousemove", "--absolute", str(x), str(y)])
+        self._run_checked(["ydotool", "click", codes[button], codes[button]])
+        return f"clicked {x},{y}"
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        """Button holds need separate down/up calls ydotool does not expose."""
+        raise RuntimeError("mouse hold is not supported on this platform yet")
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        """Dragging needs a held button; ydotool exposes no separate down/up."""
+        raise RuntimeError("drag is not supported on this platform yet")
+
     def click_by_name(self, name: str) -> str:
         """AT-SPI is an X11/Wayland session-bus service; not wired for wlroots yet."""
         raise RuntimeError(f"click_by_name is not supported on this platform yet: {name}")
@@ -158,6 +180,15 @@ class WaylandPlatform:
     def key(self, key: str) -> str:
         """Press a single key with ydotool."""
         self._run_checked(["ydotool", "key", key])
+        return f"pressed {key}"
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        """Hold a single key down with ydotool keydown/keyup, then release."""
+        self._run_checked(["ydotool", "key", f"keydown:{key}"])
+        try:
+            time.sleep(duration_ms / 1000)
+        finally:
+            self._run_checked(["ydotool", "key", f"keyup:{key}"])
         return f"pressed {key}"
 
     def hotkey(self, keys: tuple[str, ...]) -> str:
