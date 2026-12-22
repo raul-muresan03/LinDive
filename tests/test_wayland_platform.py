@@ -67,6 +67,52 @@ def test_click_issues_absolute_mousemove_then_click(monkeypatch: pytest.MonkeyPa
     ]
 
 
+def test_click_buttons_and_key_issue_ydotool_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(args: list[str], **kwargs: object) -> _Result:
+        captured.append(args)
+        return _Result()
+
+    monkeypatch.setattr("src.platform.wayland.subprocess.run", fake_run)
+    platform = WaylandPlatform()
+    platform.click(100, 200, "right")
+    platform.click(100, 200, "middle")
+    platform.key("Return")
+    assert captured == [
+        ["ydotool", "mousemove", "--absolute", "100", "200"],
+        ["ydotool", "click", "0xC1"],
+        ["ydotool", "mousemove", "--absolute", "100", "200"],
+        ["ydotool", "click", "0xC2"],
+        ["ydotool", "key", "Return"],
+    ]
+
+
+def test_mouse_move_double_click_and_hold_key_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(args: list[str], **kwargs: object) -> _Result:
+        captured.append(args)
+        return _Result()
+
+    monkeypatch.setattr("src.platform.wayland.subprocess.run", fake_run)
+    platform = WaylandPlatform()
+    platform.mouse_move(100, 200)
+    platform.double_click(100, 200, "right")
+    platform.hold_key("Tab", 0)
+    assert captured == [
+        ["ydotool", "mousemove", "--absolute", "100", "200"],
+        ["ydotool", "mousemove", "--absolute", "100", "200"],
+        ["ydotool", "click", "0xC1", "0xC1"],
+        ["ydotool", "key", "keydown:Tab"],
+        ["ydotool", "key", "keyup:Tab"],
+    ]
+    with pytest.raises(RuntimeError):
+        platform.mouse_hold(100, 200, "left", 100)
+    with pytest.raises(RuntimeError):
+        platform.drag(0, 0, 10, 10, "left", 100)
+
+
 def test_type_uses_wtype_dashdash(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: list[list[str]] = []
 

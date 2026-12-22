@@ -18,9 +18,33 @@ class StubExecutor:
         self.calls.append(("launch", (argv,)))
         return f"launched {argv[0]}"
 
-    def click(self, x: int, y: int) -> str:
-        self.calls.append(("click", (x, y)))
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        self.calls.append(("click", (x, y, button)))
         return f"clicked {x},{y}"
+
+    def key(self, key: str) -> str:
+        self.calls.append(("key", (key,)))
+        return f"pressed {key}"
+
+    def mouse_move(self, x: int, y: int) -> str:
+        self.calls.append(("mouse_move", (x, y)))
+        return f"moved {x},{y}"
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        self.calls.append(("double_click", (x, y, button)))
+        return f"clicked {x},{y}"
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        self.calls.append(("hold_key", (key, duration_ms)))
+        return f"pressed {key}"
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        self.calls.append(("mouse_hold", (x, y, button, duration_ms)))
+        return f"clicked {x},{y}"
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        self.calls.append(("drag", (x1, y1, x2, y2, button, duration_ms)))
+        return f"dragged {x1},{y1}->{x2},{y2}"
 
     def type_text(self, text: str) -> str:
         self.calls.append(("type_text", (text,)))
@@ -101,6 +125,12 @@ def test_initialize_tools_list_and_windows_roundtrip() -> None:
         "focus",
         "scroll",
         "hotkey",
+        "key",
+        "mouse_move",
+        "double_click",
+        "hold_key",
+        "mouse_hold",
+        "drag",
         "screen_size",
     ]
     for tool in tools:
@@ -206,6 +236,60 @@ def test_invalid_argument_type_is_error_executor_not_called() -> None:
     assert executor.calls == []
 
 
+def test_click_button_and_key_tools_reach_executor() -> None:
+    executor = StubExecutor()
+    responses = _serve(
+        executor,
+        [
+            _tool_call(1, "click", {"x": 10, "y": 20, "button": "right"}),
+            _tool_call(2, "key", {"key": "Enter"}),
+        ],
+    )
+
+    assert _content_text(responses[0]) == "clicked 19,22"
+    assert _content_text(responses[1]) == "pressed Return"
+    assert executor.calls == [
+        ("window_geometry", ()),
+        ("click", (19, 22, "right")),
+        ("key", ("Return",)),
+    ]
+
+
+def test_mouse_and_hold_tools_reach_executor() -> None:
+    executor = StubExecutor()
+    responses = _serve(
+        executor,
+        [
+            _tool_call(1, "mouse_move", {"x": 10, "y": 20}),
+            _tool_call(2, "double_click", {"x": 10, "y": 20, "button": "right"}),
+            _tool_call(3, "hold_key", {"key": "Enter", "duration_ms": 700}),
+            _tool_call(4, "mouse_hold", {"x": 10, "y": 20, "button": "middle", "duration_ms": 300}),
+            _tool_call(
+                5,
+                "drag",
+                {"x": 100, "y": 100, "x2": 900, "y2": 800, "button": "left", "duration_ms": 600},
+            ),
+        ],
+    )
+
+    assert _content_text(responses[0]) == "moved 19,22"
+    assert _content_text(responses[1]) == "clicked 19,22"
+    assert _content_text(responses[2]) == "pressed Return"
+    assert _content_text(responses[3]) == "clicked 19,22"
+    assert _content_text(responses[4]) == "dragged 192,108->1728,864"
+    assert executor.calls == [
+        ("window_geometry", ()),
+        ("mouse_move", (19, 22)),
+        ("window_geometry", ()),
+        ("double_click", (19, 22, "right")),
+        ("hold_key", ("Return", 700)),
+        ("window_geometry", ()),
+        ("mouse_hold", (19, 22, "middle", 300)),
+        ("window_geometry", ()),
+        ("drag", (192, 108, 1728, 864, "left", 600)),
+    ]
+
+
 def test_click_type_focus_reach_executor() -> None:
     executor = StubExecutor()
     responses = _serve(
@@ -224,7 +308,7 @@ def test_click_type_focus_reach_executor() -> None:
     assert _content_text(responses[3]) == "1920x1080"
     assert executor.calls == [
         ("window_geometry", ()),
-        ("click", (19, 22)),
+        ("click", (19, 22, "left")),
         ("type_text", ("hello",)),
         ("focus", ("Terminal",)),
         ("screen_size", ()),

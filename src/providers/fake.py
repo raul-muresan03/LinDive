@@ -68,12 +68,100 @@ class FakeProvider:
 
         click_match = _CLICK_RE.search(prompt)
         if click_match is not None:
+            button = (
+                "right"
+                if "right click" in prompt
+                else "middle"
+                if "middle click" in prompt
+                else "left"
+            )
+            if "double click" in prompt:
+                return PlannedAction(
+                    action="double_click",
+                    x=int(click_match.group(1)),
+                    y=int(click_match.group(2)),
+                    button=button,
+                    reason="fake provider double click",
+                )
             return PlannedAction(
                 action="click",
                 x=int(click_match.group(1)),
                 y=int(click_match.group(2)),
+                button=button,
                 reason="fake provider click",
             )
+
+        for phrase, button in (("right click", "right"), ("middle click", "middle")):
+            if phrase in prompt:
+                return PlannedAction(
+                    action="click", x=500, y=500, button=button, reason="fake provider click"
+                )
+
+        for phrase, key_name in (
+            ("press enter", "Return"),
+            ("press return", "Return"),
+            ("press escape", "Escape"),
+            ("press esc", "Escape"),
+            ("press tab", "Tab"),
+        ):
+            if phrase in prompt:
+                return PlannedAction(action="key", text=key_name, reason="fake provider key")
+
+        move_match = re.search(
+            r"(?:move|hover)(?:\s+(?:mouse|pointer))?(?:\s+to)?\s+at?\s*(\d+)\s*,\s*(\d+)", prompt
+        )
+        if move_match is not None:
+            return PlannedAction(
+                action="mouse_move",
+                x=int(move_match.group(1)),
+                y=int(move_match.group(2)),
+                reason="fake provider mouse move",
+            )
+
+        if "double click" in prompt:
+            button = "right" if "right" in prompt else "middle" if "middle" in prompt else "left"
+            return PlannedAction(
+                action="double_click",
+                x=500,
+                y=500,
+                button=button,
+                reason="fake provider double click",
+            )
+
+        if "drag" in prompt:
+            return PlannedAction(
+                action="drag",
+                x=400,
+                y=400,
+                x2=600,
+                y2=600,
+                duration_ms=600,
+                reason="fake provider drag",
+            )
+
+        if "mouse" in prompt and "hold" in prompt:
+            return PlannedAction(
+                action="mouse_hold",
+                x=500,
+                y=500,
+                button="middle" if "middle" in prompt else "right" if "right" in prompt else "left",
+                duration_ms=1000,
+                reason="fake provider mouse hold",
+            )
+
+        for phrase, key_name in (
+            ("hold enter", "Return"),
+            ("hold return", "Return"),
+            ("hold escape", "Escape"),
+            ("hold tab", "Tab"),
+        ):
+            if phrase in prompt:
+                return PlannedAction(
+                    action="hold_key",
+                    text=key_name,
+                    duration_ms=1000,
+                    reason="fake provider hold key",
+                )
 
         button_match = re.search(
             r"click\s+(?:the\s+)?(.+?)\s+button", request.prompt, re.IGNORECASE

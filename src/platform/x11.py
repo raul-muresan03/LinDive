@@ -41,6 +41,8 @@ def _normalize(value: str) -> str:
     return "".join(char for char in value.lower() if char.isalnum())
 
 
+_BUTTON_CODES: dict[str, str] = {"left": "1", "middle": "2", "right": "3"}
+
 # The GUI window and its confirmation dialog are never a capture target:
 # screenshots, geometry and clicks bind to the agent's target window even
 # while the dialog holds focus.
@@ -229,13 +231,76 @@ class X11Platform:
                 )
             time.sleep(_LAUNCH_POLL_INTERVAL)
 
-    def click(self, x: int, y: int) -> str:
-        """Raise the capture window, then click at pixel coordinates."""
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        """Raise the capture window, then click with the named button."""
+        if button not in _BUTTON_CODES:
+            raise RuntimeError(f"unknown click button: {button}")
         target = self._capture_window_id()
         if target is not None:
             self._activate_window(target)
-        self._run_checked(["xdotool", "mousemove", str(x), str(y), "click", "1"])
+        self._run_checked(["xdotool", "mousemove", str(x), str(y), "click", _BUTTON_CODES[button]])
         return f"clicked {x},{y}"
+
+    def mouse_move(self, x: int, y: int) -> str:
+        """Move the pointer to pixel coordinates without clicking."""
+        self._run_checked(["xdotool", "mousemove", str(x), str(y)])
+        return f"moved {x},{y}"
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        """Raise the capture window, then double-click with the named button."""
+        if button not in _BUTTON_CODES:
+            raise RuntimeError(f"unknown click button: {button}")
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
+        self._run_checked(
+            [
+                "xdotool",
+                "mousemove",
+                str(x),
+                str(y),
+                "click",
+                "--repeat",
+                "2",
+                _BUTTON_CODES[button],
+            ]
+        )
+        return f"clicked {x},{y}"
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        """Raise the capture window, hold a button down, then release it."""
+        if button not in _BUTTON_CODES:
+            raise RuntimeError(f"unknown click button: {button}")
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
+        self._run_checked(["xdotool", "mousemove", str(x), str(y)])
+        self._run_checked(["xdotool", "mousedown", _BUTTON_CODES[button]])
+        try:
+            time.sleep(duration_ms / 1000)
+        finally:
+            self._run_checked(["xdotool", "mouseup", _BUTTON_CODES[button]])
+        return f"clicked {x},{y}"
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        """Raise the capture window, drag with a held button, then release."""
+        if button not in _BUTTON_CODES:
+            raise RuntimeError(f"unknown click button: {button}")
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
+        self._run_checked(["xdotool", "mousemove", str(x1), str(y1)])
+        self._run_checked(["xdotool", "mousedown", _BUTTON_CODES[button]])
+        try:
+            steps = 10
+            for index in range(1, steps + 1):
+                move_x = round(x1 + (x2 - x1) * index / steps)
+                move_y = round(y1 + (y2 - y1) * index / steps)
+                self._run_checked(["xdotool", "mousemove", str(move_x), str(move_y)])
+                time.sleep(duration_ms / steps / 1000)
+        finally:
+            self._run_checked(["xdotool", "mouseup", _BUTTON_CODES[button]])
+        return f"dragged {x1},{y1}->{x2},{y2}"
 
     def click_by_name(self, name: str) -> str:
         """Click an accessible element by name via the system-python helper."""
@@ -250,6 +315,26 @@ class X11Platform:
             self._activate_window(target)
         self._run_checked(["xdotool", "type", "--clearmodifiers", "--delay", "1", "--", text])
         return f"typed {len(text)} chars"
+
+    def key(self, key: str) -> str:
+        """Raise the capture window, then press a single key with xdotool."""
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
+        self._run_checked(["xdotool", "key", "--clearmodifiers", "--", key])
+        return f"pressed {key}"
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        """Raise the capture window, hold a key down, then release it."""
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
+        self._run_checked(["xdotool", "keydown", "--", key])
+        try:
+            time.sleep(duration_ms / 1000)
+        finally:
+            self._run_checked(["xdotool", "keyup", "--", key])
+        return f"pressed {key}"
 
     def focus(self, query: str) -> str:
         """Bring a matching window to the front: title or class match, then wmctrl."""

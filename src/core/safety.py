@@ -4,7 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from src.core.protocol import PlannedAction
+from src.core.protocol import CLICK_BUTTONS, PlannedAction, normalize_key
 
 BLOCKED_PROGRAMS: frozenset[str] = frozenset(
     {
@@ -77,6 +77,8 @@ def check_action(action: PlannedAction) -> SafetyDecision:
         return SafetyDecision(True, "launch allowed")
 
     if action.action == "click":
+        if action.button not in CLICK_BUTTONS:
+            return SafetyDecision(False, "click planned with an invalid button")
         if (
             action.x is None
             or action.y is None
@@ -85,6 +87,74 @@ def check_action(action: PlannedAction) -> SafetyDecision:
         ):
             return SafetyDecision(False, "click planned without valid coordinates")
         return SafetyDecision(True, "click allowed")
+
+    if action.action == "key":
+        token = action.text.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_]+", token):
+            return SafetyDecision(False, "key planned with an invalid key")
+        if normalize_key(token).lower() == "sysrq":
+            return SafetyDecision(False, "dangerous key is blocked")
+        return SafetyDecision(True, "key allowed")
+
+    if action.action == "mouse_move":
+        if (
+            action.x is None
+            or action.y is None
+            or not (0 <= action.x <= 1000)
+            or not (0 <= action.y <= 1000)
+        ):
+            return SafetyDecision(False, "mouse_move planned without valid coordinates")
+        return SafetyDecision(True, "mouse_move allowed")
+
+    if action.action == "double_click":
+        if action.button not in CLICK_BUTTONS:
+            return SafetyDecision(False, "double_click planned with an invalid button")
+        if (
+            action.x is None
+            or action.y is None
+            or not (0 <= action.x <= 1000)
+            or not (0 <= action.y <= 1000)
+        ):
+            return SafetyDecision(False, "double_click planned without valid coordinates")
+        return SafetyDecision(True, "double_click allowed")
+
+    if action.action == "mouse_hold":
+        if action.button not in CLICK_BUTTONS:
+            return SafetyDecision(False, "mouse_hold planned with an invalid button")
+        if (
+            action.x is None
+            or action.y is None
+            or not (0 <= action.x <= 1000)
+            or not (0 <= action.y <= 1000)
+            or not (0 <= action.duration_ms <= 10000)
+        ):
+            return SafetyDecision(False, "mouse_hold planned without valid coordinates or duration")
+        return SafetyDecision(True, "mouse_hold allowed")
+
+    if action.action == "drag":
+        if action.button not in CLICK_BUTTONS:
+            return SafetyDecision(False, "drag planned with an invalid button")
+        if (
+            action.x is None
+            or action.y is None
+            or action.x2 is None
+            or action.y2 is None
+            or not (0 <= action.x <= 1000 and 0 <= action.y <= 1000)
+            or not (0 <= action.x2 <= 1000 and 0 <= action.y2 <= 1000)
+            or not (0 <= action.duration_ms <= 10000)
+        ):
+            return SafetyDecision(False, "drag planned without valid coordinates or duration")
+        return SafetyDecision(True, "drag allowed")
+
+    if action.action == "hold_key":
+        token = action.text.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_]+", token):
+            return SafetyDecision(False, "hold_key planned with an invalid key")
+        if normalize_key(token).lower() == "sysrq":
+            return SafetyDecision(False, "dangerous key is blocked")
+        if not (0 <= action.duration_ms <= 10000):
+            return SafetyDecision(False, "hold_key planned with an invalid duration")
+        return SafetyDecision(True, "hold_key allowed")
 
     if action.action == "click_by_name":
         if not action.query:

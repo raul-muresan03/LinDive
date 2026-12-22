@@ -19,6 +19,18 @@ def test_system_prompt_tells_clicks_to_aim_at_element_center() -> None:
     assert "center of the target" in SYSTEM_PROMPT
 
 
+def test_system_prompt_describes_button_and_key_actions() -> None:
+    assert '"button"' in SYSTEM_PROMPT
+    assert '"right"' in SYSTEM_PROMPT
+    assert '"middle"' in SYSTEM_PROMPT
+    assert '"key"' in SYSTEM_PROMPT
+    assert '"hold_key"' in SYSTEM_PROMPT
+    assert '"mouse_hold"' in SYSTEM_PROMPT
+    assert '"drag"' in SYSTEM_PROMPT
+    assert '"double_click"' in SYSTEM_PROMPT
+    assert '"mouse_move"' in SYSTEM_PROMPT
+
+
 def test_ollama_decider_payload_and_label_parse() -> None:
     seen: dict[str, object] = {}
 

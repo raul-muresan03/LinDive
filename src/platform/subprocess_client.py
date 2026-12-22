@@ -107,10 +107,52 @@ class SubprocessPlatformClient:
         result = self._request("launch", {"argv": list(argv)})
         return self._expect_str(result, "launch")
 
-    def click(self, x: int, y: int) -> str:
+    def click(self, x: int, y: int, button: str = "left") -> str:
         """Request a click from the platform process."""
-        result = self._request("click", {"x": x, "y": y})
+        result = self._request("click", {"x": x, "y": y, "button": button})
         return self._expect_str(result, "click")
+
+    def key(self, key: str) -> str:
+        """Request a single key press from the platform process."""
+        result = self._request("key", {"key": key})
+        return self._expect_str(result, "key")
+
+    def mouse_move(self, x: int, y: int) -> str:
+        """Request a pointer move from the platform process."""
+        result = self._request("mouse_move", {"x": x, "y": y})
+        return self._expect_str(result, "mouse_move")
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        """Request a double click from the platform process."""
+        result = self._request("double_click", {"x": x, "y": y, "button": button})
+        return self._expect_str(result, "double_click")
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        """Request a key hold from the platform process."""
+        result = self._request("hold_key", {"key": key, "duration_ms": duration_ms})
+        return self._expect_str(result, "hold_key")
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        """Request a mouse button hold from the platform process."""
+        result = self._request(
+            "mouse_hold", {"x": x, "y": y, "button": button, "duration_ms": duration_ms}
+        )
+        return self._expect_str(result, "mouse_hold")
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        """Request a drag from the platform process."""
+        result = self._request(
+            "drag",
+            {
+                "x1": x1,
+                "y1": y1,
+                "x2": x2,
+                "y2": y2,
+                "button": button,
+                "duration_ms": duration_ms,
+            },
+        )
+        return self._expect_str(result, "drag")
 
     def click_by_name(self, name: str) -> str:
         """Request a by-name click from the platform process."""

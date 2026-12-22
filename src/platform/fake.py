@@ -50,10 +50,40 @@ class FakePlatform:
             self._windows.append(title)
         return f"launched {argv[0]}"
 
-    def click(self, x: int, y: int) -> str:
+    def click(self, x: int, y: int, button: str = "left") -> str:
         """Record a click."""
-        self.calls.append(("click", x, y))
+        self.calls.append(("click", x, y, button))
         return f"clicked {x},{y}"
+
+    def key(self, key: str) -> str:
+        """Record a single key press."""
+        self.calls.append(("key", key))
+        return f"pressed {key}"
+
+    def mouse_move(self, x: int, y: int) -> str:
+        """Record a pointer move."""
+        self.calls.append(("mouse_move", x, y))
+        return f"moved {x},{y}"
+
+    def double_click(self, x: int, y: int, button: str = "left") -> str:
+        """Record a double click."""
+        self.calls.append(("double_click", x, y, button))
+        return f"clicked {x},{y}"
+
+    def hold_key(self, key: str, duration_ms: int) -> str:
+        """Record a key hold."""
+        self.calls.append(("hold_key", key, duration_ms))
+        return f"pressed {key}"
+
+    def mouse_hold(self, x: int, y: int, button: str, duration_ms: int) -> str:
+        """Record a mouse button hold."""
+        self.calls.append(("mouse_hold", x, y, button, duration_ms))
+        return f"clicked {x},{y}"
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: str, duration_ms: int) -> str:
+        """Record a drag."""
+        self.calls.append(("drag", x1, y1, x2, y2, button, duration_ms))
+        return f"dragged {x1},{y1}->{x2},{y2}"
 
     def click_by_name(self, name: str) -> str:
         """Click the first recorded window whose title matches the name."""

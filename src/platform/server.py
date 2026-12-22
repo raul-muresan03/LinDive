@@ -6,6 +6,7 @@ import sys
 from typing import Any, TextIO
 
 from src.core.agent import Executor
+from src.core.protocol import CLICK_BUTTONS, normalize_key
 from src.platform.wayland import WaylandPlatform
 from src.platform.x11 import X11Platform
 
@@ -58,7 +59,45 @@ def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object
     if method == "launch":
         return executor.launch(_argv_param(params))
     if method == "click":
-        return executor.click(_int_param(params, "x"), _int_param(params, "y"))
+        button = params.get("button", "left")
+        if not isinstance(button, str) or button not in CLICK_BUTTONS:
+            raise _InvalidRequest("button must be left, right, or middle")
+        return executor.click(_int_param(params, "x"), _int_param(params, "y"), button)
+    if method == "key":
+        return executor.key(normalize_key(_str_param(params, "key")))
+    if method == "mouse_move":
+        return executor.mouse_move(_int_param(params, "x"), _int_param(params, "y"))
+    if method == "double_click":
+        button = params.get("button", "left")
+        if not isinstance(button, str) or button not in CLICK_BUTTONS:
+            raise _InvalidRequest("button must be left, right, or middle")
+        return executor.double_click(_int_param(params, "x"), _int_param(params, "y"), button)
+    if method == "hold_key":
+        return executor.hold_key(
+            normalize_key(_str_param(params, "key")), _int_param(params, "duration_ms")
+        )
+    if method == "mouse_hold":
+        button = params.get("button", "left")
+        if not isinstance(button, str) or button not in CLICK_BUTTONS:
+            raise _InvalidRequest("button must be left, right, or middle")
+        return executor.mouse_hold(
+            _int_param(params, "x"),
+            _int_param(params, "y"),
+            button,
+            _int_param(params, "duration_ms"),
+        )
+    if method == "drag":
+        button = params.get("button", "left")
+        if not isinstance(button, str) or button not in CLICK_BUTTONS:
+            raise _InvalidRequest("button must be left, right, or middle")
+        return executor.drag(
+            _int_param(params, "x1"),
+            _int_param(params, "y1"),
+            _int_param(params, "x2"),
+            _int_param(params, "y2"),
+            button,
+            _int_param(params, "duration_ms"),
+        )
     if method == "click_by_name":
         return executor.click_by_name(_str_param(params, "name"))
     if method == "type":
