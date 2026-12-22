@@ -21,7 +21,7 @@ Status as of 2026-12-22: working first iteration, merged to `main` by squash on 
 
 ## Layout
 
-- `src/app.py` Tkinter window, worker thread and event queue, model selector and startup warmup, confirmation dialog, session memory, mic recording and transcription, persistent platform session across prompts, animated cursor glide via the system-python Qt helper
+- `src/app.py` Tkinter window, worker thread and event queue, model selector and startup warmup, confirmation dialog, session memory, mic recording and transcription, persistent platform session across prompts, animated cursor glide via the system-python Qt helper, optional 4 fps live view of the target window into the screenshot panel (polling thread over the existing screenshot method, frames and summary in the trace)
 - `src/core/` agent loop, safety gate, routing decider, coordinate grounder, trace logger (`TimingLog`, `summarize_trace`), protocol types, executable collection
 - `src/providers/` fake, decider, grounder, Ollama and cloud model adapters over plain HTTP. No vendor SDKs
 - `src/platform/` Executor protocol, fake in-process platform for tests, stdio subprocess client, protocol server, X11 executor, wlroots executor, AT-SPI click helper
