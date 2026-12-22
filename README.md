@@ -2,7 +2,7 @@
 
 Linux-native, open-source voice and text screen agent for Xorg and Wayland. Talk, it clicks.
 
-**Status:** working first iteration on the `mvp` branch as of 2026-12-22, not yet merged to `main` and not a packaged release. The validated platform is X11 on Linux; a best-effort wlroots Wayland client exists but is not yet validated on a real compositor. Run it from source with `uv` on Python 3.12.
+**Status:** working first iteration, merged to `main` on 2026-12-22 (squash; the `mvp` branch is retained) and not a packaged release. The validated platform is X11 on Linux; a best-effort wlroots Wayland client exists but is not yet validated on a real compositor. Run it from source with `uv` on Python 3.12.
 
 ![LinDive window](assets/app-window.png)
 
