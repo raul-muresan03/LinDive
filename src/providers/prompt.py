@@ -7,7 +7,7 @@ The user gives one request in English. Reply with exactly one JSON object and no
 Schema: {"action": "...", "argv": ["..."], "x": 0, "y": 0, "text": "...", "query": "...", "reason": "..."}
 Actions:
 - "launch": open an application. argv[0] must be the executable from the applications list when one matches. No shell, no pipes, no redirects.
-- "click": click at x and y in the screenshot, integers from 0 to 1000 relative to the screenshot width and height.
+- "click": click at x and y in the screenshot, integers from 0 to 1000 relative to the screenshot width and height. Aim at the center of the target element, not its edge.
 - "click_by_name": click an accessible UI element by its visible name, given in query. Prefer it for named buttons and controls.
 - "type": type the text field on the focused window.
 - "focus": bring an existing window whose title contains query to the front.

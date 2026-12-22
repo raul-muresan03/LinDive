@@ -25,6 +25,7 @@ from src.app import (
     cursor_trail_points,
     describe_action,
     doctor_lines,
+    effective_model,
     instant_action,
     make_confirm,
     run_task,
@@ -276,6 +277,21 @@ def test_cursor_trail_points_interpolate_start_to_target() -> None:
 
 def test_cursor_trail_points_same_start_and_target() -> None:
     assert cursor_trail_points((7, 7), (7, 7), steps=3) == [(7, 7)] * 4
+
+
+def test_effective_model_switches_default_for_vision_clicks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LINDIVE_MODEL", "gemma4:e2b")
+    assert effective_model("Click the 5 button", "gemma4:e2b", None) == (
+        "qwen3-vl:2b-instruct",
+        True,
+    )
+    assert effective_model("Click the 5 button", None, None) == ("qwen3-vl:2b-instruct", True)
+    assert effective_model("Open Brave", "gemma4:e2b", None) == ("gemma4:e2b", False)
+    assert effective_model("Click the 5 button", "qwen3-vl:4b", None) == ("qwen3-vl:4b", False)
+    assert effective_model("Open Brave", "gemma4:e2b", True) == ("qwen3-vl:2b-instruct", True)
+    assert effective_model("Click the 5 button", "gemma4:e2b", False) == ("gemma4:e2b", False)
 
 
 def test_cursor_overlay_command_shape() -> None:

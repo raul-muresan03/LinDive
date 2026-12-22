@@ -236,6 +236,21 @@ def _needs_vision(task: str) -> bool:
     return any(word in normalized for word in ("click", "tap", "button", "apasa", "buton"))
 
 
+def effective_model(task: str, model: str | None, use_vision: bool | None) -> tuple[str, bool]:
+    """Selected model, switching the default text model for vision clicks.
+
+    gemma4:e2b is the measured default for text planning but scored 0/3
+    on the synthetic grounding probe; qwen3-vl:2b-instruct scored 3/3.
+    Only the default switches: an explicitly chosen other model stands.
+    Returns (model, switched).
+    """
+    selected = model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
+    needs_vision = _needs_vision(task) if use_vision is None else use_vision
+    if needs_vision and selected == "gemma4:e2b":
+        return "qwen3-vl:2b-instruct", True
+    return selected, False
+
+
 class _InstantProvider:
     """Provider that returns one pre-matched action without a model call."""
 
@@ -356,11 +371,13 @@ def run_task(
     instant = None if use_fake else instant_action(task, entries, history)
     provider: Provider
     owns_executor = executor is None
+    vision = _needs_vision(task) if use_vision is None else use_vision
+    selected_model, switched_model = effective_model(task, model, vision)
     if executor is not None:
         if instant is not None:
             provider = _InstantProvider(instant)
         else:
-            provider = OllamaProvider(model=model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
+            provider = OllamaProvider(model=selected_model)
     elif use_fake:
         provider = FakeProvider()
         executor = FakePlatform(image_b64=fake_image_b64)
@@ -368,7 +385,7 @@ def run_task(
         provider = _InstantProvider(instant)
         executor = SubprocessPlatformClient()
     else:
-        provider = OllamaProvider(model=model or os.environ.get("LINDIVE_MODEL", "gemma4:e2b"))
+        provider = OllamaProvider(model=selected_model)
         executor = SubprocessPlatformClient()
     if cancel_holder is not None:
         cancel_holder["executor"] = executor
@@ -379,13 +396,23 @@ def run_task(
     )
     try:
         events.put(("log", f"You: {task}"))
+        if switched_model and instant is None and not use_fake:
+            events.put(
+                (
+                    "log",
+                    (
+                        f"Model: {selected_model} for vision click "
+                        "(default gemma4:e2b grounding measured 0/3)"
+                    ),
+                )
+            )
         result = agent.run(
             task,
             entries,
             dry_run=dry_run,
             confirm=make_confirm(events),
             observation=history,
-            use_vision=_needs_vision(task) if use_vision is None else use_vision,
+            use_vision=vision,
         )
         if result.action is not None:
             events.put(("log", f"Plan [{result.status}]: {describe_action(result.action)}"))

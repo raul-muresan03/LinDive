@@ -7,8 +7,13 @@ import httpx
 from src.core.protocol import PlanRequest
 from src.providers.cloud import OpenAICompatibleProvider
 from src.providers.ollama import OllamaProvider
+from src.providers.prompt import SYSTEM_PROMPT
 
 ACTION_JSON = '{"action": "launch", "argv": ["brave-browser"], "reason": "test"}'
+
+
+def test_system_prompt_tells_clicks_to_aim_at_element_center() -> None:
+    assert "center of the target" in SYSTEM_PROMPT
 
 
 def test_ollama_payload_and_parse() -> None:
