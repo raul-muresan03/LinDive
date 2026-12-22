@@ -124,6 +124,24 @@ class FakeProvider:
         return PlannedAction(action="clarify", reason="no known app in request (fake provider)")
 
 
+class FakeGrounder:
+    """Grounder double returning fixed coordinates or raising a fixed error."""
+
+    def __init__(
+        self, coords: tuple[int, int] = (724, 754), error: Exception | None = None
+    ) -> None:
+        self._coords = coords
+        self._error = error
+        self.calls: list[tuple[str, str]] = []
+
+    def localize(self, image_b64: str, description: str) -> tuple[int, int]:
+        """Record the call, then return the coordinates or raise the error."""
+        self.calls.append((image_b64, description))
+        if self._error is not None:
+            raise self._error
+        return self._coords
+
+
 class FakeDecider:
     """Decider double returning a fixed label or raising a fixed error."""
 

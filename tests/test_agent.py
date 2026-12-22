@@ -6,7 +6,7 @@ from src.core.agent import Agent
 from src.core.protocol import PlannedAction, PlanRequest
 from src.core.timing import TimingLog
 from src.platform.fake import FakePlatform
-from src.providers.fake import FakeProvider
+from src.providers.fake import FakeGrounder, FakeProvider
 
 
 class StubProvider:
@@ -220,6 +220,55 @@ def test_click_relative_coords_convert_to_screen_pixels(tmp_path: Path) -> None:
     # Relative (500,250) inside a window at (100,200) sized 800x600
     # maps to pixel (100 + 400, 200 + 150), not to full-screen fractions.
     assert executor.clicks == [(500, 350)]
+
+
+def test_grounder_replaces_click_coordinates(tmp_path: Path) -> None:
+    stub = StubProvider([PlannedAction(action="click", x=100, y=100, query="5 button")])
+    executor = _RecordingExecutor()
+    grounder = FakeGrounder(coords=(724, 754))
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+        grounder=grounder,  # type: ignore[arg-type]
+    )
+    result = agent.run("Click the 5 button", use_vision=True, confirm=lambda action: True)
+    assert result.status == "done"
+    assert result.action is not None
+    assert (result.action.x, result.action.y) == (724, 754)
+    # Grounder-relative (724,754) inside (100,200,800,600) maps to (679,652).
+    assert executor.clicks == [(679, 652)]
+    assert grounder.calls == [("QUJD", "5 button")]
+
+
+def test_grounder_failure_keeps_planner_coordinates(tmp_path: Path) -> None:
+    stub = StubProvider([PlannedAction(action="click", x=100, y=100, query="5 button")])
+    executor = _RecordingExecutor()
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+        grounder=FakeGrounder(error=RuntimeError("boom")),  # type: ignore[arg-type]
+    )
+    result = agent.run("Click the 5 button", use_vision=True, confirm=lambda action: True)
+    assert result.status == "done"
+    assert executor.clicks == [(180, 260)]
+
+
+def test_grounder_not_called_without_vision(tmp_path: Path) -> None:
+    stub = StubProvider([PlannedAction(action="click", x=100, y=100, query="5 button")])
+    executor = _RecordingExecutor()
+    grounder = FakeGrounder(coords=(724, 754))
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+        grounder=grounder,  # type: ignore[arg-type]
+    )
+    result = agent.run("Click the 5 button", confirm=lambda action: True)
+    assert result.status == "done"
+    assert grounder.calls == []
+    assert executor.clicks == [(180, 260)]
 
 
 def test_vision_screenshot_is_taken_every_step(tmp_path: Path) -> None:

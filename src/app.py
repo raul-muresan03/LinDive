@@ -21,6 +21,7 @@ from typing import Any
 from src.core.agent import Agent, Executor
 from src.core.decider import Decider, decide_label
 from src.core.executables import collect_desktop_apps, collect_executables
+from src.core.grounder import Grounder
 from src.core.protocol import PlannedAction, PlanRequest
 from src.core.safety import check_action
 from src.core.timing import TimingLog
@@ -30,6 +31,7 @@ from src.platform.x11 import X11Platform
 from src.providers.base import Provider
 from src.providers.decider import OllamaDecider
 from src.providers.fake import FakeProvider
+from src.providers.grounder import OllamaGrounder
 from src.providers.ollama import OllamaProvider
 
 Event = tuple[str, Any]
@@ -359,6 +361,8 @@ def run_task(
     executor: Executor | None = None,
     decider: Decider | None = None,
     use_decider: bool = False,
+    grounder: Grounder | None = None,
+    use_grounder: bool = False,
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue.
 
@@ -403,10 +407,14 @@ def run_task(
         executor = SubprocessPlatformClient()
     if cancel_holder is not None:
         cancel_holder["executor"] = executor
+    active_grounder = grounder
+    if active_grounder is None and use_grounder:
+        active_grounder = OllamaGrounder()
     agent = Agent(
         provider,
         executor,
         timing=effective_timing,
+        grounder=active_grounder,
     )
     try:
         events.put(("log", f"You: {task}"))
@@ -660,6 +668,7 @@ class LinDiveApp:
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
         self._decider_var = tk.BooleanVar(value=True)
+        self._grounder_var = tk.BooleanVar(value=True)
         self._tray_var = tk.BooleanVar(value=False)
         self._tray_window: tk.Toplevel | None = None
         default_model = os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
@@ -721,20 +730,23 @@ class LinDiveApp:
             textvariable=self._model_var,
             values=model_values,
             state="readonly",
-            width=22,
+            width=16,
         ).pack(side="left")
         self._mic_button = _style_button(tk.Button(controls, text="Mic", command=self._toggle_mic))
-        self._mic_button.pack(side="left", padx=12)
+        self._mic_button.pack(side="left", padx=8)
         tk.Checkbutton(controls, text="Decider", variable=self._decider_var, **check_style).pack(
-            side="left", padx=12
+            side="left", padx=8
+        )
+        tk.Checkbutton(controls, text="Grounder", variable=self._grounder_var, **check_style).pack(
+            side="left", padx=8
         )
         tk.Checkbutton(
             controls,
-            text="Tray strip",
+            text="Tray",
             variable=self._tray_var,
             command=self._toggle_tray_strip,
             **check_style,
-        ).pack(side="left", padx=12)
+        ).pack(side="left", padx=8)
         self._run_button = _style_button(
             tk.Button(controls, text="Run", command=self._start_run), primary=True
         )
@@ -860,6 +872,7 @@ class LinDiveApp:
                 "cancel_holder": self._cancel_holder,
                 "executor": session_executor,
                 "use_decider": self._decider_var.get(),
+                "use_grounder": self._grounder_var.get(),
             },
             daemon=True,
         ).start()

@@ -149,6 +149,16 @@ def test_decider_checkbox_defaults_on() -> None:
         root.destroy()
 
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_grounder_checkbox_defaults_on() -> None:
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    try:
+        assert app._grounder_var.get() is True
+    finally:
+        root.destroy()
+
+
 def test_run_task_uses_passed_executor() -> None:
     events: queue.Queue[tuple[str, object]] = queue.Queue()
     fake = FakePlatform()

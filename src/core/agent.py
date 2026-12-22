@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
+from src.core.grounder import Grounder, localize_coords
 from src.core.protocol import PlannedAction, PlanRequest
 from src.core.safety import check_action, check_task, task_needs_clarification
 from src.core.timing import TimingLog
@@ -91,11 +92,13 @@ class Agent:
         executor: Executor,
         timing: TimingLog | None = None,
         max_steps: int = 3,
+        grounder: Grounder | None = None,
     ) -> None:
         self._provider = provider
         self._executor = executor
         self._timing = timing
         self._max_steps = max(1, max_steps)
+        self._grounder = grounder
 
     def run(
         self,
@@ -222,6 +225,12 @@ class Agent:
                     run_id,
                 )
                 return AgentResult("failed", steps=step, error=str(exc))
+            if action.action == "click" and self._grounder is not None and image_b64:
+                coords = localize_coords(
+                    self._grounder, image_b64, action.query or task, self._timing
+                )
+                if coords is not None:
+                    action = replace(action, x=coords[0], y=coords[1])
             self._record(
                 "plan",
                 {
