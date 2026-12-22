@@ -37,7 +37,7 @@ from src.core.protocol import PlannedAction
 from src.platform.cursor_overlay import parse_points
 from src.platform.fake import FakePlatform
 from src.platform.subprocess_client import SubprocessPlatformClient
-from src.providers.fake import FakeProvider
+from src.providers.fake import FakeDecider, FakeProvider
 
 
 def _drain(events: queue.Queue[tuple[str, object]]) -> list[tuple[str, object]]:
@@ -114,6 +114,37 @@ def test_result_history_omits_click_coordinates() -> None:
             },
         )
         assert app._last_context == "Last request: Click the 5 button\nLast action: click -> done"
+    finally:
+        root.destroy()
+
+
+def test_run_task_decider_clarify_skips_planner_and_executor() -> None:
+    events: queue.Queue[tuple[str, object]] = queue.Queue()
+    fake = FakePlatform()
+    decider = FakeDecider(label="clarify")
+    run_task(
+        "What is the capital of France?",
+        dry_run=False,
+        use_fake=False,
+        events=events,
+        executables=("brave-browser",),
+        executor=fake,
+        decider=decider,
+        use_decider=True,
+    )
+    drained = _drain(events)
+    result_events = [payload for kind, payload in drained if kind == "result"]
+    assert result_events[0]["status"] == "clarified"  # type: ignore[index]
+    assert fake.calls == []
+    assert decider.calls == ["What is the capital of France?"]
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_decider_checkbox_defaults_on() -> None:
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    try:
+        assert app._decider_var.get() is True
     finally:
         root.destroy()
 

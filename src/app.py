@@ -19,6 +19,7 @@ from tkinter import ttk
 from typing import Any
 
 from src.core.agent import Agent, Executor
+from src.core.decider import Decider, decide_label
 from src.core.executables import collect_desktop_apps, collect_executables
 from src.core.protocol import PlannedAction, PlanRequest
 from src.core.safety import check_action
@@ -27,6 +28,7 @@ from src.platform.fake import FakePlatform
 from src.platform.subprocess_client import SubprocessPlatformClient
 from src.platform.x11 import X11Platform
 from src.providers.base import Provider
+from src.providers.decider import OllamaDecider
 from src.providers.fake import FakeProvider
 from src.providers.ollama import OllamaProvider
 
@@ -252,6 +254,20 @@ class _InstantProvider:
         return self._action
 
 
+class _DeciderProvider:
+    """Provider that returns the decider's terminal label, no planner call."""
+
+    def __init__(self, label: str) -> None:
+        self._label = label
+
+    def plan(self, request: PlanRequest) -> PlannedAction:
+        """Return clarify or refuse for the decider's terminal label."""
+        action = "clarify" if self._label == "clarify" else "refuse"
+        return PlannedAction(
+            action=action, reason=f"decider classified this request as {self._label}"
+        )
+
+
 _OPEN_VERBS: frozenset[str] = frozenset(
     {
         "open",
@@ -341,6 +357,8 @@ def run_task(
     model: str | None = None,
     cancel_holder: dict[str, Any] | None = None,
     executor: Executor | None = None,
+    decider: Decider | None = None,
+    use_decider: bool = False,
 ) -> None:
     """Run one task on a worker thread. All UI updates go through the queue.
 
@@ -359,7 +377,17 @@ def run_task(
     owns_executor = executor is None
     vision = _needs_vision(task) if use_vision is None else use_vision
     selected_model, switched_model = effective_model(task, model, vision)
-    if executor is not None:
+    effective_timing = timing or TimingLog(Path(".lindive") / "timing.jsonl")
+    label: str | None = None
+    if use_decider and not use_fake and instant is None:
+        label = decide_label(
+            decider if decider is not None else OllamaDecider(), task, effective_timing
+        )
+    if label in ("clarify", "refuse"):
+        provider = _DeciderProvider(label)
+        if executor is None:
+            executor = SubprocessPlatformClient()
+    elif executor is not None:
         if instant is not None:
             provider = _InstantProvider(instant)
         else:
@@ -378,11 +406,18 @@ def run_task(
     agent = Agent(
         provider,
         executor,
-        timing=timing or TimingLog(Path(".lindive") / "timing.jsonl"),
+        timing=effective_timing,
     )
     try:
         events.put(("log", f"You: {task}"))
-        if switched_model and instant is None and not use_fake:
+        if label is not None:
+            events.put(("log", f"Decider: {label}"))
+        if (
+            switched_model
+            and instant is None
+            and not use_fake
+            and label not in ("clarify", "refuse")
+        ):
             events.put(
                 (
                     "log",
@@ -392,12 +427,15 @@ def run_task(
                     ),
                 )
             )
+        observation = history
+        if label is not None and label not in ("clarify", "refuse", "plan"):
+            observation = f"Decider classified this request as {label}. {history}".strip()
         result = agent.run(
             task,
             entries,
             dry_run=dry_run,
             confirm=make_confirm(events),
-            observation=history,
+            observation=observation,
             use_vision=vision,
         )
         if result.action is not None:
@@ -621,6 +659,7 @@ class LinDiveApp:
 
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
+        self._decider_var = tk.BooleanVar(value=True)
         self._tray_var = tk.BooleanVar(value=False)
         self._tray_window: tk.Toplevel | None = None
         default_model = os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
@@ -686,6 +725,9 @@ class LinDiveApp:
         ).pack(side="left")
         self._mic_button = _style_button(tk.Button(controls, text="Mic", command=self._toggle_mic))
         self._mic_button.pack(side="left", padx=12)
+        tk.Checkbutton(controls, text="Decider", variable=self._decider_var, **check_style).pack(
+            side="left", padx=12
+        )
         tk.Checkbutton(
             controls,
             text="Tray strip",
@@ -817,6 +859,7 @@ class LinDiveApp:
                 "model": self._model_var.get(),
                 "cancel_holder": self._cancel_holder,
                 "executor": session_executor,
+                "use_decider": self._decider_var.get(),
             },
             daemon=True,
         ).start()
