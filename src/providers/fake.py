@@ -122,3 +122,19 @@ class FakeProvider:
                 )
 
         return PlannedAction(action="clarify", reason="no known app in request (fake provider)")
+
+
+class FakeDecider:
+    """Decider double returning a fixed label or raising a fixed error."""
+
+    def __init__(self, label: str = "plan", error: Exception | None = None) -> None:
+        self._label = label
+        self._error = error
+        self.calls: list[str] = []
+
+    def decide(self, task: str) -> str:
+        """Record the task, then return the label or raise the error."""
+        self.calls.append(task)
+        if self._error is not None:
+            raise self._error
+        return self._label
