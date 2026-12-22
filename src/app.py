@@ -207,8 +207,6 @@ def doctor_lines() -> list[str]:
     ):
         found = shutil.which(tool)
         lines.append(f"{tool}: {found or f'MISSING (sudo nala install {package})'}")
-    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
-    lines.append(f"espeak-ng: {espeak or 'optional, missing (spoken replies unavailable)'}")
     try:
         with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as response:
             models = json.load(response).get("models", [])
@@ -216,18 +214,6 @@ def doctor_lines() -> list[str]:
     except Exception:  # noqa: BLE001 - doctor reports, never raises
         lines.append("Ollama: unreachable (start Ollama, or tick Fake provider for offline tests)")
     return lines
-
-
-def speak(text: str) -> bool:
-    """Speak text with the local espeak-ng binary. False when unavailable."""
-    executable = shutil.which("espeak-ng") or shutil.which("espeak")
-    if not executable or not text.strip():
-        return False
-    try:
-        subprocess.Popen([executable, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        return False
-    return True
 
 
 def _needs_vision(task: str) -> bool:
@@ -635,7 +621,6 @@ class LinDiveApp:
 
         self._dry_run = tk.BooleanVar(value=True)
         self._fake = tk.BooleanVar(value=False)
-        self._speak = tk.BooleanVar(value=False)
         self._tray_var = tk.BooleanVar(value=False)
         self._tray_window: tk.Toplevel | None = None
         default_model = os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
@@ -701,9 +686,6 @@ class LinDiveApp:
         ).pack(side="left")
         self._mic_button = _style_button(tk.Button(controls, text="Mic", command=self._toggle_mic))
         self._mic_button.pack(side="left", padx=12)
-        tk.Checkbutton(controls, text="Speak replies", variable=self._speak, **check_style).pack(
-            side="left", padx=12
-        )
         tk.Checkbutton(
             controls,
             text="Tray strip",
@@ -887,12 +869,6 @@ class LinDiveApp:
                 f"Last action: {history_action} -> {payload['status']}"
             )
             self._timing.record("session_memory_set", {"chars": len(self._last_context)})
-            if self._speak.get():
-                threading.Thread(
-                    target=speak,
-                    args=(f"{payload['task']}: {payload['status']}",),
-                    daemon=True,
-                ).start()
         elif kind == "confirm":
             self._ask_confirm(payload)
         elif kind == "transcript":

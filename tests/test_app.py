@@ -29,7 +29,6 @@ from src.app import (
     instant_action,
     make_confirm,
     run_task,
-    speak,
     transcribe,
     voice_worker,
     warmup_model,
@@ -169,26 +168,6 @@ def test_run_task_does_not_close_passed_client() -> None:
         assert not client.broken
     finally:
         client.close()
-
-
-def test_speak_uses_espeak_when_present(monkeypatch: object) -> None:
-    calls: list[list[str]] = []
-
-    class FakePopen:
-        def __init__(self, args: list[str], **kwargs: object) -> None:
-            calls.append(args)
-
-    monkeypatch.setattr(  # type: ignore[attr-defined]
-        "src.app.shutil.which", lambda tool: "/usr/bin/espeak-ng" if tool == "espeak-ng" else None
-    )
-    monkeypatch.setattr("src.app.subprocess.Popen", FakePopen)  # type: ignore[attr-defined]
-    assert speak("Open Brave: done") is True
-    assert calls == [["/usr/bin/espeak-ng", "Open Brave: done"]]
-
-
-def test_speak_without_espeak_returns_false(monkeypatch: object) -> None:
-    monkeypatch.setattr("src.app.shutil.which", lambda tool: None)  # type: ignore[attr-defined]
-    assert speak("hello") is False
 
 
 def test_warmup_model_reports_ready() -> None:
