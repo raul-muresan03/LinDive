@@ -8,6 +8,7 @@ import pytest
 from src.core.protocol import PlanRequest
 from src.providers.cloud import OpenAICompatibleProvider
 from src.providers.decider import OllamaDecider
+from src.providers.grounder import OllamaGrounder
 from src.providers.ollama import OllamaProvider
 from src.providers.prompt import SYSTEM_PROMPT
 
@@ -38,6 +39,61 @@ def test_ollama_decider_payload_and_label_parse() -> None:
     user_content = messages[-1]["content"]
     assert isinstance(user_content, str)
     assert "Click the 5 button" in user_content
+
+
+def test_ollama_grounder_payload_and_parse() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content.decode()))
+        return httpx.Response(200, json={"message": {"content": '{"x": 724, "y": 754}'}})
+
+    grounder = OllamaGrounder(transport=httpx.MockTransport(handler))
+    assert grounder.localize("QUJD", "the 5 button") == (724, 754)
+    assert seen["model"] == "qwen3-vl:2b-instruct"
+    assert seen["think"] is False  # type: ignore[index]
+    options = seen["options"]
+    assert isinstance(options, dict)
+    assert options["num_predict"] == 32
+    messages = seen["messages"]
+    assert isinstance(messages, list)
+    user_message = messages[-1]
+    assert isinstance(user_message, dict)
+    assert user_message["images"] == ["QUJD"]
+    assert "the 5 button" in user_message["content"]
+    system_message = messages[0]
+    assert isinstance(system_message, dict)
+    assert "single numbers" in system_message["content"]
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ('{"x": [700, 750], "y": [740, 780]}', (725, 760)),
+        ('{"x": [724, 749], "y": "749"}', (736, 749)),
+    ],
+)
+def test_ollama_grounder_accepts_bbox_and_scalar_forms(
+    content: str, expected: tuple[int, int]
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": content}})
+
+    grounder = OllamaGrounder(transport=httpx.MockTransport(handler))
+    assert grounder.localize("QUJD", "the 5 button") == expected
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["banana", '{"x": 1200, "y": 754}', '{"x": 724}'],
+)
+def test_ollama_grounder_rejects_invalid_output(content: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": content}})
+
+    grounder = OllamaGrounder(transport=httpx.MockTransport(handler))
+    with pytest.raises(ValueError):
+        grounder.localize("QUJD", "the 5 button")
 
 
 def test_ollama_decider_rejects_unknown_label() -> None:
