@@ -111,6 +111,7 @@ def _marker_box(
 
 CURSOR_SIZE = 64
 CURSOR_TIP = (24, 24)
+LIVE_VIEW_INTERVAL_S = 0.25
 
 
 def cursor_trail_points(
@@ -688,6 +689,8 @@ class LinDiveApp:
         self._fake = tk.BooleanVar(value=False)
         self._decider_var = tk.BooleanVar(value=True)
         self._grounder_var = tk.BooleanVar(value=True)
+        self._live_var = tk.BooleanVar(value=False)
+        self._live_view_on = threading.Event()
         self._tray_var = tk.BooleanVar(value=False)
         self._tray_window: tk.Toplevel | None = None
         default_model = os.environ.get("LINDIVE_MODEL", "gemma4:e2b")
@@ -739,7 +742,7 @@ class LinDiveApp:
             side="left"
         )
         tk.Checkbutton(controls, text="Fake provider", variable=self._fake, **check_style).pack(
-            side="left", padx=12
+            side="left", padx=6
         )
         tk.Label(controls, text="Model", font=SMALL_FONT, bg=BG, fg=MUTED).pack(
             side="left", padx=(12, 4)
@@ -749,16 +752,23 @@ class LinDiveApp:
             textvariable=self._model_var,
             values=model_values,
             state="readonly",
-            width=16,
+            width=12,
         ).pack(side="left")
         self._mic_button = _style_button(tk.Button(controls, text="Mic", command=self._toggle_mic))
         self._mic_button.pack(side="left", padx=8)
         tk.Checkbutton(controls, text="Decider", variable=self._decider_var, **check_style).pack(
-            side="left", padx=8
+            side="left", padx=6
         )
         tk.Checkbutton(controls, text="Grounder", variable=self._grounder_var, **check_style).pack(
-            side="left", padx=8
+            side="left", padx=6
         )
+        tk.Checkbutton(
+            controls,
+            text="Live view",
+            variable=self._live_var,
+            command=self._toggle_live_view,
+            **check_style,
+        ).pack(side="left", padx=6)
         tk.Checkbutton(
             controls,
             text="Tray",
@@ -860,6 +870,14 @@ class LinDiveApp:
         self._mic_button.configure(text="Stop")
         self._append_log("Recording... press Stop when done. Nothing runs automatically.")
 
+    def _ensure_session_executor(self) -> SubprocessPlatformClient:
+        """Return the persistent client, creating or reopening it if needed."""
+        if self._session_executor is None:
+            self._session_executor = SubprocessPlatformClient()
+        if getattr(self._session_executor, "broken", False):
+            self._session_executor.reopen()
+        return self._session_executor
+
     def _start_run(self) -> None:
         if self._running:
             self._append_log("Already running. Wait for the current result.")
@@ -873,11 +891,7 @@ class LinDiveApp:
         self._run_button.configure(state="disabled")
         session_executor: SubprocessPlatformClient | None = None
         if not self._fake.get():
-            if self._session_executor is None:
-                self._session_executor = SubprocessPlatformClient()
-            if self._session_executor.broken:
-                self._session_executor.reopen()
-            session_executor = self._session_executor
+            session_executor = self._ensure_session_executor()
         threading.Thread(
             target=run_task,
             kwargs={
@@ -944,6 +958,13 @@ class LinDiveApp:
                 f"Last action: {history_action} -> {payload['status']}"
             )
             self._timing.record("session_memory_set", {"chars": len(self._last_context)})
+        elif kind == "live_frame":
+            self._timing.record("live_frame", {"chars": len(str(payload))})
+            self._show_screenshot(str(payload))
+        elif kind == "live_done":
+            frames, errors = payload  # type: ignore[misc]
+            self._timing.record("live_view_stopped", {"frames": frames, "errors": errors})
+            self._append_log(f"Live view: stopped ({frames} frames, {errors} errors)")
         elif kind == "confirm":
             self._ask_confirm(payload)
         elif kind == "transcript":
@@ -968,7 +989,10 @@ class LinDiveApp:
         self._log.configure(state="disabled")
 
     def _show_screenshot(self, image_b64: str) -> None:
-        photo = tk.PhotoImage(data=base64.b64decode(image_b64))
+        try:
+            photo = tk.PhotoImage(data=base64.b64decode(image_b64))
+        except tk.TclError:
+            return
         factor = 1
         while photo.width() // factor > 900:
             factor *= 2
@@ -1126,6 +1150,40 @@ class LinDiveApp:
             self._timing.record("cancel_requested", {})
             self._append_log("Cancel requested: platform session closed.")
 
+    def _toggle_live_view(self) -> None:
+        """Start or stop the periodic target-window frame poller."""
+        if self._live_var.get():
+            self._ensure_session_executor()
+            self._live_view_on.set()
+            self._timing.record(
+                "live_view_started", {"interval_ms": int(LIVE_VIEW_INTERVAL_S * 1000)}
+            )
+            self._append_log(f"Live view: started ({round(1 / LIVE_VIEW_INTERVAL_S)} fps)")
+            threading.Thread(target=self._live_view_loop, daemon=True).start()
+        else:
+            self._live_view_on.clear()
+            self._append_log("Live view: stopping...")
+
+    def _live_view_loop(self) -> None:
+        """Poll target-window screenshots in a worker thread until toggled off."""
+        frames = 0
+        errors = 0
+        while self._live_view_on.is_set():
+            try:
+                shot = self._ensure_session_executor().screenshot_b64()
+            except Exception:  # noqa: BLE001 - a failed frame is counted, never fatal
+                shot = None
+            if shot:
+                frames += 1
+                self._events.put(("live_frame", shot))
+            else:
+                errors += 1
+            # Plain sleep, not Event.wait: the run flag is set for the whole
+            # loop, so waiting on it would return instantly and flood the
+            # queue faster than the UI thread can drain it.
+            time.sleep(LIVE_VIEW_INTERVAL_S)
+        self._events.put(("live_done", (frames, errors)))
+
     def _toggle_tray_strip(self) -> None:
         """Show or hide the always-on-top tray strip in the screen corner."""
         if not self._tray_var.get():
@@ -1167,6 +1225,7 @@ class LinDiveApp:
         self._root.focus_force()
 
     def _close(self) -> None:
+        self._live_view_on.clear()
         if self._tray_window is not None:
             try:
                 self._tray_window.destroy()

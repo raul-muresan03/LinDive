@@ -5,6 +5,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import tkinter as tk
 import types
 from pathlib import Path
@@ -156,6 +157,56 @@ def test_grounder_checkbox_defaults_on() -> None:
     try:
         assert app._grounder_var.get() is True
     finally:
+        root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_live_view_toggle_streams_frames_and_logs() -> None:
+    one_px_png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+    root = tk.Tk()
+    app = LinDiveApp(root)
+    app._session_executor = FakePlatform(image_b64=one_px_png)  # type: ignore[assignment]
+    session_id = app._timing._session_id  # type: ignore[attr-defined]
+
+    def session_events() -> list[dict[str, object]]:
+        path = Path(".lindive") / "timing.jsonl"
+        events: list[dict[str, object]] = []
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if entry.get("session_id") == session_id:
+                events.append(entry)
+        return events
+
+    def pump_until(predicate: object, timeout: float = 6.0) -> bool:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            root.update()
+            if predicate():  # type: ignore[operator]
+                return True
+            time.sleep(0.05)
+        return bool(predicate())  # type: ignore[operator]
+
+    try:
+        app._live_var.set(True)
+        app._toggle_live_view()
+        assert pump_until(
+            lambda: sum(1 for e in session_events() if e["event"] == "live_frame") >= 2
+        )
+        assert any(e["event"] == "live_view_started" for e in session_events())
+        app._live_var.set(False)
+        app._toggle_live_view()
+        assert pump_until(lambda: any(e["event"] == "live_view_stopped" for e in session_events()))
+        stopped = next(e for e in session_events() if e["event"] == "live_view_stopped")
+        # At 4 fps over the couple of seconds this test runs, frames stay
+        # in single digits; an unpaced loop would produce thousands.
+        assert 2 <= stopped["frames"] <= 30  # type: ignore[operator]
+    finally:
+        app._live_view_on.clear()
         root.destroy()
 
 
