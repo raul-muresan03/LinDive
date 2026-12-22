@@ -4,7 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from src.core.protocol import PlannedAction
+from src.core.protocol import CLICK_BUTTONS, PlannedAction, normalize_key
 
 BLOCKED_PROGRAMS: frozenset[str] = frozenset(
     {
@@ -77,6 +77,8 @@ def check_action(action: PlannedAction) -> SafetyDecision:
         return SafetyDecision(True, "launch allowed")
 
     if action.action == "click":
+        if action.button not in CLICK_BUTTONS:
+            return SafetyDecision(False, "click planned with an invalid button")
         if (
             action.x is None
             or action.y is None
@@ -85,6 +87,14 @@ def check_action(action: PlannedAction) -> SafetyDecision:
         ):
             return SafetyDecision(False, "click planned without valid coordinates")
         return SafetyDecision(True, "click allowed")
+
+    if action.action == "key":
+        token = action.text.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_]+", token):
+            return SafetyDecision(False, "key planned with an invalid key")
+        if normalize_key(token).lower() == "sysrq":
+            return SafetyDecision(False, "dangerous key is blocked")
+        return SafetyDecision(True, "key allowed")
 
     if action.action == "click_by_name":
         if not action.query:

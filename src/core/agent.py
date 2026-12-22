@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 from src.core.grounder import Grounder, localize_coords
-from src.core.protocol import PlannedAction, PlanRequest
+from src.core.protocol import PlannedAction, PlanRequest, normalize_key
 from src.core.safety import check_action, check_task, task_needs_clarification
 from src.core.timing import TimingLog
 from src.providers.base import Provider
@@ -26,8 +26,12 @@ class Executor(Protocol):
         """Launch a program detached and return an observation string."""
         ...
 
-    def click(self, x: int, y: int) -> str:
-        """Click at pixel coordinates and return an observation string."""
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        """Click at pixel coordinates with the named button (left/right/middle)."""
+        ...
+
+    def key(self, key: str) -> str:
+        """Press a single named key and return an observation string."""
         ...
 
     def click_by_name(self, name: str) -> str:
@@ -231,6 +235,15 @@ class Agent:
                 )
                 if coords is not None:
                     action = replace(action, x=coords[0], y=coords[1])
+            if action.action == "click" and step == 1:
+                # Explicit button words in the request outrank the planner's
+                # button choice on the first step; later correction steps
+                # keep whatever the planner returns.
+                lowered = task.lower()
+                if "middle click" in lowered:
+                    action = replace(action, button="middle")
+                elif "right click" in lowered:
+                    action = replace(action, button="right")
             self._record(
                 "plan",
                 {
@@ -240,6 +253,7 @@ class Agent:
                     "argv": list(action.argv),
                     "x": action.x,
                     "y": action.y,
+                    "button": action.button,
                     "query": action.query[:120],
                     "reason": action.reason[:200],
                 },
@@ -314,7 +328,7 @@ class Agent:
             win_x, win_y, win_w, win_h = self._window_geometry()
             pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + action.x / 1000 * win_w)))
             pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + action.y / 1000 * win_h)))
-            return self._executor.click(pixel_x, pixel_y)
+            return self._executor.click(pixel_x, pixel_y, action.button)
         if action.action == "click_by_name":
             if not action.query:
                 raise RuntimeError("click_by_name without a name reached the executor")
@@ -330,6 +344,8 @@ class Agent:
             if not keys:
                 raise RuntimeError("hotkey without keys reached the executor")
             return self._executor.hotkey(keys)
+        if action.action == "key":
+            return self._executor.key(normalize_key(action.text))
         raise RuntimeError(f"unexecutable action reached the executor: {action.action}")
 
     def _window_geometry(self) -> tuple[int, int, int, int]:

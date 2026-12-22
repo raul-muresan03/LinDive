@@ -4,7 +4,7 @@ import json
 import sys
 from typing import Protocol, TextIO
 
-from src.core.protocol import PlannedAction
+from src.core.protocol import CLICK_BUTTONS, PlannedAction, normalize_key
 from src.core.safety import check_action
 from src.platform.x11 import X11Platform
 
@@ -19,8 +19,12 @@ class PlatformExecutor(Protocol):
         """Launch a program detached and return an observation string."""
         ...
 
-    def click(self, x: int, y: int) -> str:
+    def click(self, x: int, y: int, button: str = "left") -> str:
         """Click at absolute pixel coordinates and return an observation string."""
+        ...
+
+    def key(self, key: str) -> str:
+        """Press a single named key and return an observation string."""
         ...
 
     def type_text(self, text: str) -> str:
@@ -98,6 +102,11 @@ _TOOLS: list[dict[str, object]] = [
             {
                 "x": {"type": "integer", "description": "Relative x from 0 to 1000."},
                 "y": {"type": "integer", "description": "Relative y from 0 to 1000."},
+                "button": {
+                    "type": "string",
+                    "enum": ["left", "right", "middle"],
+                    "description": "Mouse button, default left.",
+                },
             },
             ["x", "y"],
         ),
@@ -135,6 +144,14 @@ _TOOLS: list[dict[str, object]] = [
         "inputSchema": _schema(
             {"keys": _string_list_schema("Keys pressed together.")},
             ["keys"],
+        ),
+    },
+    {
+        "name": "key",
+        "description": "Press a single key by name, e.g. Return, Escape, Tab, F5, Page_Down.",
+        "inputSchema": _schema(
+            {"key": {"type": "string", "description": "Single key name to press."}},
+            ["key"],
         ),
     },
     {
@@ -206,14 +223,17 @@ def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> d
             x, y = arguments.get("x"), arguments.get("y")
             if not _is_int(x) or not _is_int(y):
                 return _error_result("click requires integer x and y")
-            action = PlannedAction(action="click", x=x, y=y)  # type: ignore[arg-type]
+            button = arguments.get("button", "left")
+            if not isinstance(button, str) or button not in CLICK_BUTTONS:
+                return _error_result("click button must be left, right, or middle")
+            action = PlannedAction(action="click", x=x, y=y, button=button)  # type: ignore[arg-type]
             decision = check_action(action)
             if not decision.allowed:
                 return _error_result(decision.reason)
             win_x, win_y, win_w, win_h = executor.window_geometry()
             pixel_x = min(win_x + win_w - 1, max(win_x, round(win_x + x / 1000 * win_w)))  # type: ignore[operator]
             pixel_y = min(win_y + win_h - 1, max(win_y, round(win_y + y / 1000 * win_h)))  # type: ignore[operator]
-            return _text_result(executor.click(pixel_x, pixel_y))
+            return _text_result(executor.click(pixel_x, pixel_y, button))
         if name == "type":
             text = arguments.get("text")
             if not isinstance(text, str):
@@ -245,6 +265,13 @@ def _call_tool(executor: PlatformExecutor, name: object, arguments: object) -> d
                 text="+".join(keys),  # type: ignore[arg-type]
             )
             return _guarded(executor, action, "hotkey", (tuple(keys),))
+        if name == "key":
+            key = arguments.get("key")
+            if not isinstance(key, str) or not key.strip():
+                return _error_result("key requires a non-empty string key argument")
+            normalized = normalize_key(key)
+            action = PlannedAction(action="key", text=normalized)
+            return _guarded(executor, action, "key", (normalized,))
         return _error_result(f"unknown tool: {name}")
     except Exception as exc:  # noqa: BLE001 - executor failures are tool errors
         return _error_result(str(exc))

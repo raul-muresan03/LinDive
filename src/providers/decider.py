@@ -20,6 +20,7 @@ _SYSTEM_PROMPT = (
     "scroll: scroll a view\n"
     "focus: bring an existing window to the front\n"
     "hotkey: press a key chord\n"
+    "key: press a single key\n"
     "clarify: ambiguous, a factual question, or no desktop action\n"
     "refuse: credentials, payments, deleting data, disabling security, harmful\n"
     "plan: anything else, complex or multi-step, needs a planner"

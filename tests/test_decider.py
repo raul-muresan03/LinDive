@@ -39,6 +39,7 @@ def test_decider_labels_cover_routing_outcomes() -> None:
         "scroll",
         "focus",
         "hotkey",
+        "key",
         "clarify",
         "refuse",
         "plan",

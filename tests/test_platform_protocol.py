@@ -318,6 +318,41 @@ def test_window_geometry_uses_target_when_app_active(monkeypatch: pytest.MonkeyP
     assert any(args[:2] == ["xdotool", "windowactivate"] and "4242" in args for args in seen)
 
 
+def test_serve_click_button_and_key_roundtrip() -> None:
+    platform = FakePlatform()
+    request_lines = [
+        '{"v": 1, "id": 1, "method": "click", "params": {"x": 10, "y": 20, "button": "right"}}',
+        '{"v": 1, "id": 2, "method": "key", "params": {"key": "Return"}}',
+        '{"v": 1, "id": 3, "method": "click", "params": {"x": 1, "y": 2, "button": "side"}}',
+    ]
+    requests = "\n".join(request_lines)
+    output = io.StringIO()
+    assert serve(platform, io.StringIO(requests), output) == 0
+    lines = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert lines[0]["ok"] is True
+    assert lines[1]["ok"] is True
+    assert lines[2]["ok"] is False
+    assert ("click", 10, 20, "right") in platform.calls
+    assert ("key", "Return") in platform.calls
+
+
+def test_x11_click_buttons_and_key_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = X11Platform()
+    calls: list[list[str]] = []
+    monkeypatch.setattr(platform, "_capture_window_id", lambda: None)
+    monkeypatch.setattr(
+        platform, "_run_checked", lambda args, timeout=15.0: calls.append(args) or ""
+    )
+    platform.click(10, 20, "right")
+    platform.click(10, 20, "middle")
+    platform.key("Return")
+    assert calls == [
+        ["xdotool", "mousemove", "10", "20", "click", "3"],
+        ["xdotool", "mousemove", "10", "20", "click", "2"],
+        ["xdotool", "key", "--clearmodifiers", "--", "Return"],
+    ]
+
+
 def test_click_activates_capture_window_first(monkeypatch: pytest.MonkeyPatch) -> None:
     platform = X11Platform()
     calls: list[list[str]] = []

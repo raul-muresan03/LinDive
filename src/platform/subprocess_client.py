@@ -107,10 +107,15 @@ class SubprocessPlatformClient:
         result = self._request("launch", {"argv": list(argv)})
         return self._expect_str(result, "launch")
 
-    def click(self, x: int, y: int) -> str:
+    def click(self, x: int, y: int, button: str = "left") -> str:
         """Request a click from the platform process."""
-        result = self._request("click", {"x": x, "y": y})
+        result = self._request("click", {"x": x, "y": y, "button": button})
         return self._expect_str(result, "click")
+
+    def key(self, key: str) -> str:
+        """Request a single key press from the platform process."""
+        result = self._request("key", {"key": key})
+        return self._expect_str(result, "key")
 
     def click_by_name(self, name: str) -> str:
         """Request a by-name click from the platform process."""

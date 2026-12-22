@@ -122,10 +122,13 @@ class WaylandPlatform:
                 )
             time.sleep(_LAUNCH_POLL_INTERVAL)
 
-    def click(self, x: int, y: int) -> str:
-        """Click at pixel coordinates with ydotool (absolute move, left click)."""
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        """Click at pixel coordinates with ydotool (absolute move)."""
+        codes = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}
+        if button not in codes:
+            raise RuntimeError(f"unknown click button: {button}")
         self._run_checked(["ydotool", "mousemove", "--absolute", str(x), str(y)])
-        self._run_checked(["ydotool", "click", "0xC0"])
+        self._run_checked(["ydotool", "click", codes[button]])
         return f"clicked {x},{y}"
 
     def click_by_name(self, name: str) -> str:
@@ -151,6 +154,11 @@ class WaylandPlatform:
             count = min(abs(delta_x), _MAX_SCROLL_REPEAT)
             self._run_checked(["ydotool", "click", *([code] * count)])
         return f"scrolled {delta_x},{delta_y}"
+
+    def key(self, key: str) -> str:
+        """Press a single key with ydotool."""
+        self._run_checked(["ydotool", "key", key])
+        return f"pressed {key}"
 
     def hotkey(self, keys: tuple[str, ...]) -> str:
         """Press a key combination with ydotool, e.g. ("ctrl", "s")."""

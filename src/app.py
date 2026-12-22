@@ -60,6 +60,8 @@ def describe_action(action: PlannedAction) -> str:
         summary = "launch " + " ".join(action.argv)
     elif action.action == "click":
         summary = f"click at {action.x},{action.y}"
+        if action.button != "left":
+            summary = f"{action.button} click at {action.x},{action.y}"
     elif action.action == "click_by_name":
         summary = f"click element {action.query!r}"
     elif action.action == "type":
@@ -70,6 +72,8 @@ def describe_action(action: PlannedAction) -> str:
         summary = f"scroll {action.x},{action.y}"
     elif action.action == "hotkey":
         summary = f"hotkey {action.text}"
+    elif action.action == "key":
+        summary = f"press key {action.text}"
     else:
         summary = action.action
     return f"{summary} ({action.reason})" if action.reason else summary

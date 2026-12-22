@@ -20,6 +20,7 @@ LABELS = (
     "scroll",
     "focus",
     "hotkey",
+    "key",
     "clarify",
     "refuse",
     "plan",

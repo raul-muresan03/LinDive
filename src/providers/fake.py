@@ -68,12 +68,36 @@ class FakeProvider:
 
         click_match = _CLICK_RE.search(prompt)
         if click_match is not None:
+            button = (
+                "right"
+                if "right click" in prompt
+                else "middle"
+                if "middle click" in prompt
+                else "left"
+            )
             return PlannedAction(
                 action="click",
                 x=int(click_match.group(1)),
                 y=int(click_match.group(2)),
+                button=button,
                 reason="fake provider click",
             )
+
+        for phrase, button in (("right click", "right"), ("middle click", "middle")):
+            if phrase in prompt:
+                return PlannedAction(
+                    action="click", x=500, y=500, button=button, reason="fake provider click"
+                )
+
+        for phrase, key_name in (
+            ("press enter", "Return"),
+            ("press return", "Return"),
+            ("press escape", "Escape"),
+            ("press esc", "Escape"),
+            ("press tab", "Tab"),
+        ):
+            if phrase in prompt:
+                return PlannedAction(action="key", text=key_name, reason="fake provider key")
 
         button_match = re.search(
             r"click\s+(?:the\s+)?(.+?)\s+button", request.prompt, re.IGNORECASE

@@ -18,9 +18,13 @@ class StubExecutor:
         self.calls.append(("launch", (argv,)))
         return f"launched {argv[0]}"
 
-    def click(self, x: int, y: int) -> str:
-        self.calls.append(("click", (x, y)))
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        self.calls.append(("click", (x, y, button)))
         return f"clicked {x},{y}"
+
+    def key(self, key: str) -> str:
+        self.calls.append(("key", (key,)))
+        return f"pressed {key}"
 
     def type_text(self, text: str) -> str:
         self.calls.append(("type_text", (text,)))
@@ -101,6 +105,7 @@ def test_initialize_tools_list_and_windows_roundtrip() -> None:
         "focus",
         "scroll",
         "hotkey",
+        "key",
         "screen_size",
     ]
     for tool in tools:
@@ -206,6 +211,25 @@ def test_invalid_argument_type_is_error_executor_not_called() -> None:
     assert executor.calls == []
 
 
+def test_click_button_and_key_tools_reach_executor() -> None:
+    executor = StubExecutor()
+    responses = _serve(
+        executor,
+        [
+            _tool_call(1, "click", {"x": 10, "y": 20, "button": "right"}),
+            _tool_call(2, "key", {"key": "Enter"}),
+        ],
+    )
+
+    assert _content_text(responses[0]) == "clicked 19,22"
+    assert _content_text(responses[1]) == "pressed Return"
+    assert executor.calls == [
+        ("window_geometry", ()),
+        ("click", (19, 22, "right")),
+        ("key", ("Return",)),
+    ]
+
+
 def test_click_type_focus_reach_executor() -> None:
     executor = StubExecutor()
     responses = _serve(
@@ -224,7 +248,7 @@ def test_click_type_focus_reach_executor() -> None:
     assert _content_text(responses[3]) == "1920x1080"
     assert executor.calls == [
         ("window_geometry", ()),
-        ("click", (19, 22)),
+        ("click", (19, 22, "left")),
         ("type_text", ("hello",)),
         ("focus", ("Terminal",)),
         ("screen_size", ()),

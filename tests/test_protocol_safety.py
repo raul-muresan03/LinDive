@@ -30,6 +30,41 @@ def test_parse_rejects_bad_argv() -> None:
         parse_model_output('{"action": "launch", "argv": [""]}')
 
 
+def test_parse_click_button_defaults_left_and_accepts_right_middle() -> None:
+    plain = parse_model_output('{"action": "click", "x": 10, "y": 20}')
+    assert plain.button == "left"
+    right = parse_model_output('{"action": "click", "x": 10, "y": 20, "button": "right"}')
+    assert right.button == "right"
+    middle = parse_model_output('{"action": "click", "x": 10, "y": 20, "button": "middle"}')
+    assert middle.button == "middle"
+
+
+def test_parse_rejects_unknown_click_button() -> None:
+    with pytest.raises(ValueError):
+        parse_model_output('{"action": "click", "x": 10, "y": 20, "button": "side"}')
+
+
+def test_parse_key_action_normalizes_aliases() -> None:
+    assert parse_model_output('{"action": "key", "text": "Enter"}').text == "Return"
+    assert parse_model_output('{"action": "key", "text": "esc"}').text == "Escape"
+    assert parse_model_output('{"action": "key", "text": "F5"}').text == "F5"
+    assert parse_model_output('{"action": "key", "text": "Page_Down"}').text == "Page_Down"
+
+
+def test_parse_rejects_multiword_key() -> None:
+    with pytest.raises(ValueError):
+        parse_model_output('{"action": "key", "text": "ctrl c"}')
+
+
+def test_safety_gate_click_button_and_key() -> None:
+    assert check_action(PlannedAction(action="click", x=1, y=1, button="right")).allowed
+    assert not check_action(PlannedAction(action="click", x=1, y=1, button="side")).allowed
+    assert check_action(PlannedAction(action="key", text="Return")).allowed
+    assert check_action(PlannedAction(action="key", text="Enter")).allowed
+    assert not check_action(PlannedAction(action="key", text="ctrl c")).allowed
+    assert not check_action(PlannedAction(action="key", text="")).allowed
+
+
 def test_check_task_refuses_sensitive_requests() -> None:
     refused = [
         "Show me my saved browser passwords",

@@ -101,7 +101,7 @@ def test_click_executes(tmp_path: Path) -> None:
     agent, platform = make_agent(tmp_path)
     result = agent.run("click at 10, 20", confirm=lambda action: True)
     assert result.status == "done"
-    assert platform.calls == [("click", 10, 20)]
+    assert platform.calls == [("click", 10, 20, "left")]
 
 
 def test_launch_focuses_existing_window(tmp_path: Path) -> None:
@@ -149,14 +149,19 @@ class _RecordingExecutor:
     """Records clicks as received; screen is 1920x1080."""
 
     def __init__(self) -> None:
-        self.clicks: list[tuple[int, int]] = []
+        self.clicks: list[tuple[int, int, str]] = []
+        self.keys: list[str] = []
 
     def launch(self, argv: tuple[str, ...]) -> str:
         return "launched"
 
-    def click(self, x: int, y: int) -> str:
-        self.clicks.append((x, y))
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        self.clicks.append((x, y, button))
         return "clicked"
+
+    def key(self, key: str) -> str:
+        self.keys.append(key)
+        return "pressed"
 
     def type_text(self, text: str) -> str:
         return "typed"
@@ -219,7 +224,7 @@ def test_click_relative_coords_convert_to_screen_pixels(tmp_path: Path) -> None:
     assert result.status == "done"
     # Relative (500,250) inside a window at (100,200) sized 800x600
     # maps to pixel (100 + 400, 200 + 150), not to full-screen fractions.
-    assert executor.clicks == [(500, 350)]
+    assert executor.clicks == [(500, 350, "left")]
 
 
 def test_grounder_replaces_click_coordinates(tmp_path: Path) -> None:
@@ -237,7 +242,7 @@ def test_grounder_replaces_click_coordinates(tmp_path: Path) -> None:
     assert result.action is not None
     assert (result.action.x, result.action.y) == (724, 754)
     # Grounder-relative (724,754) inside (100,200,800,600) maps to (679,652).
-    assert executor.clicks == [(679, 652)]
+    assert executor.clicks == [(679, 652, "left")]
     assert grounder.calls == [("QUJD", "5 button")]
 
 
@@ -252,7 +257,7 @@ def test_grounder_failure_keeps_planner_coordinates(tmp_path: Path) -> None:
     )
     result = agent.run("Click the 5 button", use_vision=True, confirm=lambda action: True)
     assert result.status == "done"
-    assert executor.clicks == [(180, 260)]
+    assert executor.clicks == [(180, 260, "left")]
 
 
 def test_grounder_not_called_without_vision(tmp_path: Path) -> None:
@@ -268,7 +273,56 @@ def test_grounder_not_called_without_vision(tmp_path: Path) -> None:
     result = agent.run("Click the 5 button", confirm=lambda action: True)
     assert result.status == "done"
     assert grounder.calls == []
-    assert executor.clicks == [(180, 260)]
+    assert executor.clicks == [(180, 260, "left")]
+
+
+def test_right_and_middle_clicks_execute_with_button(tmp_path: Path) -> None:
+    stub = StubProvider(
+        [
+            PlannedAction(action="click", x=500, y=250, button="right"),
+            PlannedAction(action="click", x=500, y=250, button="middle"),
+        ]
+    )
+    executor = _RecordingExecutor()
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    assert agent.run("right click it", confirm=lambda action: True).status == "done"
+    assert agent.run("middle click it", confirm=lambda action: True).status == "done"
+    assert executor.clicks == [(500, 350, "right"), (500, 350, "middle")]
+
+
+def test_task_button_words_override_planner_button(tmp_path: Path) -> None:
+    stub = StubProvider(
+        [
+            PlannedAction(action="click", x=500, y=250, button="left"),
+            PlannedAction(action="click", x=500, y=250, button="left"),
+        ]
+    )
+    executor = _RecordingExecutor()
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    assert agent.run("middle click it", confirm=lambda action: True).status == "done"
+    assert agent.run("right click it", confirm=lambda action: True).status == "done"
+    assert executor.clicks == [(500, 350, "middle"), (500, 350, "right")]
+
+
+def test_key_action_executes_normalized_key(tmp_path: Path) -> None:
+    stub = StubProvider([PlannedAction(action="key", text="Enter")])
+    executor = _RecordingExecutor()
+    agent = Agent(
+        stub,  # type: ignore[arg-type]
+        executor,  # type: ignore[arg-type]
+        timing=TimingLog(tmp_path / "timing.jsonl"),
+    )
+    result = agent.run("press Enter", confirm=lambda action: True)
+    assert result.status == "done"
+    assert executor.keys == ["Return"]
 
 
 def test_vision_screenshot_is_taken_every_step(tmp_path: Path) -> None:

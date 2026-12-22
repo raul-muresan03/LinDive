@@ -6,6 +6,7 @@ import sys
 from typing import Any, TextIO
 
 from src.core.agent import Executor
+from src.core.protocol import CLICK_BUTTONS, normalize_key
 from src.platform.wayland import WaylandPlatform
 from src.platform.x11 import X11Platform
 
@@ -58,7 +59,12 @@ def _dispatch(executor: Executor, method: str, params: dict[str, Any]) -> object
     if method == "launch":
         return executor.launch(_argv_param(params))
     if method == "click":
-        return executor.click(_int_param(params, "x"), _int_param(params, "y"))
+        button = params.get("button", "left")
+        if not isinstance(button, str) or button not in CLICK_BUTTONS:
+            raise _InvalidRequest("button must be left, right, or middle")
+        return executor.click(_int_param(params, "x"), _int_param(params, "y"), button)
+    if method == "key":
+        return executor.key(normalize_key(_str_param(params, "key")))
     if method == "click_by_name":
         return executor.click_by_name(_str_param(params, "name"))
     if method == "type":

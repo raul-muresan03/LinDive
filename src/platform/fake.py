@@ -50,10 +50,15 @@ class FakePlatform:
             self._windows.append(title)
         return f"launched {argv[0]}"
 
-    def click(self, x: int, y: int) -> str:
+    def click(self, x: int, y: int, button: str = "left") -> str:
         """Record a click."""
-        self.calls.append(("click", x, y))
+        self.calls.append(("click", x, y, button))
         return f"clicked {x},{y}"
+
+    def key(self, key: str) -> str:
+        """Record a single key press."""
+        self.calls.append(("key", key))
+        return f"pressed {key}"
 
     def click_by_name(self, name: str) -> str:
         """Click the first recorded window whose title matches the name."""

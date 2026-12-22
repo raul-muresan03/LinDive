@@ -229,12 +229,15 @@ class X11Platform:
                 )
             time.sleep(_LAUNCH_POLL_INTERVAL)
 
-    def click(self, x: int, y: int) -> str:
-        """Raise the capture window, then click at pixel coordinates."""
+    def click(self, x: int, y: int, button: str = "left") -> str:
+        """Raise the capture window, then click with the named button."""
+        codes = {"left": "1", "right": "3", "middle": "2"}
+        if button not in codes:
+            raise RuntimeError(f"unknown click button: {button}")
         target = self._capture_window_id()
         if target is not None:
             self._activate_window(target)
-        self._run_checked(["xdotool", "mousemove", str(x), str(y), "click", "1"])
+        self._run_checked(["xdotool", "mousemove", str(x), str(y), "click", codes[button]])
         return f"clicked {x},{y}"
 
     def click_by_name(self, name: str) -> str:
@@ -250,6 +253,14 @@ class X11Platform:
             self._activate_window(target)
         self._run_checked(["xdotool", "type", "--clearmodifiers", "--delay", "1", "--", text])
         return f"typed {len(text)} chars"
+
+    def key(self, key: str) -> str:
+        """Raise the capture window, then press a single key with xdotool."""
+        target = self._capture_window_id()
+        if target is not None:
+            self._activate_window(target)
+        self._run_checked(["xdotool", "key", "--clearmodifiers", "--", key])
+        return f"pressed {key}"
 
     def focus(self, query: str) -> str:
         """Bring a matching window to the front: title or class match, then wmctrl."""

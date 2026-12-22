@@ -67,6 +67,27 @@ def test_click_issues_absolute_mousemove_then_click(monkeypatch: pytest.MonkeyPa
     ]
 
 
+def test_click_buttons_and_key_issue_ydotool_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[list[str]] = []
+
+    def fake_run(args: list[str], **kwargs: object) -> _Result:
+        captured.append(args)
+        return _Result()
+
+    monkeypatch.setattr("src.platform.wayland.subprocess.run", fake_run)
+    platform = WaylandPlatform()
+    platform.click(100, 200, "right")
+    platform.click(100, 200, "middle")
+    platform.key("Return")
+    assert captured == [
+        ["ydotool", "mousemove", "--absolute", "100", "200"],
+        ["ydotool", "click", "0xC1"],
+        ["ydotool", "mousemove", "--absolute", "100", "200"],
+        ["ydotool", "click", "0xC2"],
+        ["ydotool", "key", "Return"],
+    ]
+
+
 def test_type_uses_wtype_dashdash(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: list[list[str]] = []
 
